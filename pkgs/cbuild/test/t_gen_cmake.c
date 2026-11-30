@@ -37,7 +37,7 @@ TEST(gen_cmake_proj_build_dir)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_build_dir(&com, STRV("C")), 0);
 
-	char buf[4096] = {0};
+	char buf[5120] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("tmp/build/CMakeLists.txt"), &tmp);
@@ -87,7 +87,10 @@ TEST(gen_cmake_proj_build_dir)
 		    "set(DIR_TMP_REP ${DIR_TMP}report/)\n"
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
-		    "\n"
+		    "\n",
+		    1093);
+
+	EXPECT_STRN(tmp.data + 1093,
 		    "enable_testing()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
@@ -106,7 +109,9 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\tendif()\n"
 		    "\n"
 		    "\t\tif(is_multi_config)\n"
+		    "\t\t\tlist(APPEND cov_dependencies ${arch})\n"
 		    "\t\t\tExternalProject_Add(${arch}\n"
+		    "\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}\n"
 		    "\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -114,11 +119,13 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\t\t)\n"
 		    "\t\t\tadd_test(\n"
 		    "\t\t\t\tNAME ${arch}\n"
-		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
+		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
 		    "\t\t\t)\n"
 		    "\t\telse()\n"
 		    "\t\t\tforeach(conf IN LISTS CONFIGS)\n"
+		    "\t\t\t\tlist(APPEND cov_dependencies ${arch}-${conf})\n"
 		    "\t\t\t\tExternalProject_Add(${arch}-${conf}\n"
+		    "\t\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -126,7 +133,7 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\t\t\t)\n"
 		    "\t\t\t\tadd_test(\n"
 		    "\t\t\t\t\tNAME ${arch}-${conf}\n"
-		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
+		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t)\n"
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
@@ -162,19 +169,32 @@ TEST(gen_cmake_proj_build_dir)
 		    "endif()\n"
 		    "\n"
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tset(ctest_config -C $<CONFIG>)\n"
+		    "\tendif()\n"
+		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
+		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
+		    "if(counters)\n"
+		    "\tfile(REMOVE ${counters})\n"
+		    "endif()\n"
+		    "]=])\n"
 		    "\tadd_custom_target(cov\n"
+		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
+		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
 		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
 		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
 		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude "
-		    "\\\"*/example/*\\\" --exclude \\\"*/tmp/*\\\"\\;\n"
+		    "--exclude \\\"*/example/*\\\"\\;\n"
 		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
 		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && open ${DIR_TMP_COV}index.html || true\\;\n"
 		    "\t\tfi\n"
 		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
 		    "\t)\n"
+		    "\tif(cov_dependencies)\n"
+		    "\t\tadd_dependencies(cov ${cov_dependencies})\n"
+		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len);
+		    tmp.len - 1093);
 
 	t_gen_free(&com);
 
@@ -188,7 +208,7 @@ TEST(gen_cmake_proj_empty)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_empty(&com, STRV("C")), 0);
 
-	char buf[4096] = {0};
+	char buf[5120] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -238,7 +258,10 @@ TEST(gen_cmake_proj_empty)
 		    "set(DIR_TMP_REP ${DIR_TMP}report/)\n"
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
-		    "\n"
+		    "\n",
+		    1087);
+
+	EXPECT_STRN(tmp.data + 1087,
 		    "enable_testing()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
@@ -257,7 +280,9 @@ TEST(gen_cmake_proj_empty)
 		    "\t\tendif()\n"
 		    "\n"
 		    "\t\tif(is_multi_config)\n"
+		    "\t\t\tlist(APPEND cov_dependencies ${arch})\n"
 		    "\t\t\tExternalProject_Add(${arch}\n"
+		    "\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}\n"
 		    "\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -265,11 +290,13 @@ TEST(gen_cmake_proj_empty)
 		    "\t\t\t)\n"
 		    "\t\t\tadd_test(\n"
 		    "\t\t\t\tNAME ${arch}\n"
-		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
+		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
 		    "\t\t\t)\n"
 		    "\t\telse()\n"
 		    "\t\t\tforeach(conf IN LISTS CONFIGS)\n"
+		    "\t\t\t\tlist(APPEND cov_dependencies ${arch}-${conf})\n"
 		    "\t\t\t\tExternalProject_Add(${arch}-${conf}\n"
+		    "\t\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -277,7 +304,7 @@ TEST(gen_cmake_proj_empty)
 		    "\t\t\t\t)\n"
 		    "\t\t\t\tadd_test(\n"
 		    "\t\t\t\t\tNAME ${arch}-${conf}\n"
-		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
+		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t)\n"
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
@@ -313,19 +340,32 @@ TEST(gen_cmake_proj_empty)
 		    "endif()\n"
 		    "\n"
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tset(ctest_config -C $<CONFIG>)\n"
+		    "\tendif()\n"
+		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
+		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
+		    "if(counters)\n"
+		    "\tfile(REMOVE ${counters})\n"
+		    "endif()\n"
+		    "]=])\n"
 		    "\tadd_custom_target(cov\n"
+		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
+		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
 		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
 		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
 		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude "
-		    "\\\"*/example/*\\\" --exclude \\\"*/tmp/*\\\"\\;\n"
+		    "--exclude \\\"*/example/*\\\"\\;\n"
 		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
 		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && open ${DIR_TMP_COV}index.html || true\\;\n"
 		    "\t\tfi\n"
 		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
 		    "\t)\n"
+		    "\tif(cov_dependencies)\n"
+		    "\t\tadd_dependencies(cov ${cov_dependencies})\n"
+		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len);
+		    tmp.len - 1087);
 
 	t_gen_free(&com);
 
@@ -339,7 +379,7 @@ TEST(gen_cmake_proj_name)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_name(&com, STRV("C")), 0);
 
-	char buf[4096] = {0};
+	char buf[5120] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -389,7 +429,10 @@ TEST(gen_cmake_proj_name)
 		    "set(DIR_TMP_REP ${DIR_TMP}report/)\n"
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
-		    "\n"
+		    "\n",
+		    1091);
+
+	EXPECT_STRN(tmp.data + 1091,
 		    "enable_testing()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
@@ -408,7 +451,9 @@ TEST(gen_cmake_proj_name)
 		    "\t\tendif()\n"
 		    "\n"
 		    "\t\tif(is_multi_config)\n"
+		    "\t\t\tlist(APPEND cov_dependencies ${arch})\n"
 		    "\t\t\tExternalProject_Add(${arch}\n"
+		    "\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}\n"
 		    "\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -416,11 +461,13 @@ TEST(gen_cmake_proj_name)
 		    "\t\t\t)\n"
 		    "\t\t\tadd_test(\n"
 		    "\t\t\t\tNAME ${arch}\n"
-		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
+		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
 		    "\t\t\t)\n"
 		    "\t\telse()\n"
 		    "\t\t\tforeach(conf IN LISTS CONFIGS)\n"
+		    "\t\t\t\tlist(APPEND cov_dependencies ${arch}-${conf})\n"
 		    "\t\t\t\tExternalProject_Add(${arch}-${conf}\n"
+		    "\t\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -428,7 +475,7 @@ TEST(gen_cmake_proj_name)
 		    "\t\t\t\t)\n"
 		    "\t\t\t\tadd_test(\n"
 		    "\t\t\t\t\tNAME ${arch}-${conf}\n"
-		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
+		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t)\n"
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
@@ -464,19 +511,32 @@ TEST(gen_cmake_proj_name)
 		    "endif()\n"
 		    "\n"
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tset(ctest_config -C $<CONFIG>)\n"
+		    "\tendif()\n"
+		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
+		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
+		    "if(counters)\n"
+		    "\tfile(REMOVE ${counters})\n"
+		    "endif()\n"
+		    "]=])\n"
 		    "\tadd_custom_target(cov\n"
+		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
+		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
 		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
 		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
 		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude "
-		    "\\\"*/example/*\\\" --exclude \\\"*/tmp/*\\\"\\;\n"
+		    "--exclude \\\"*/example/*\\\"\\;\n"
 		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
 		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && open ${DIR_TMP_COV}index.html || true\\;\n"
 		    "\t\tfi\n"
 		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
 		    "\t)\n"
+		    "\tif(cov_dependencies)\n"
+		    "\t\tadd_dependencies(cov ${cov_dependencies})\n"
+		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len);
+		    tmp.len - 1091);
 
 	t_gen_free(&com);
 
@@ -490,7 +550,7 @@ TEST(gen_cmake_proj_unknown)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_unknown(&com, STRV("C")), 0);
 
-	char buf[4096] = {0};
+	char buf[5120] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -540,7 +600,10 @@ TEST(gen_cmake_proj_unknown)
 		    "set(DIR_TMP_REP ${DIR_TMP}report/)\n"
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
-		    "\n"
+		    "\n",
+		    1087);
+
+	EXPECT_STRN(tmp.data + 1087,
 		    "enable_testing()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
@@ -559,7 +622,9 @@ TEST(gen_cmake_proj_unknown)
 		    "\t\tendif()\n"
 		    "\n"
 		    "\t\tif(is_multi_config)\n"
+		    "\t\t\tlist(APPEND cov_dependencies ${arch})\n"
 		    "\t\t\tExternalProject_Add(${arch}\n"
+		    "\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}\n"
 		    "\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -567,11 +632,13 @@ TEST(gen_cmake_proj_unknown)
 		    "\t\t\t)\n"
 		    "\t\t\tadd_test(\n"
 		    "\t\t\t\tNAME ${arch}\n"
-		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
+		    "\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch} -C $<CONFIG>\n"
 		    "\t\t\t)\n"
 		    "\t\telse()\n"
 		    "\t\t\tforeach(conf IN LISTS CONFIGS)\n"
+		    "\t\t\t\tlist(APPEND cov_dependencies ${arch}-${conf})\n"
 		    "\t\t\t\tExternalProject_Add(${arch}-${conf}\n"
+		    "\t\t\t\t\tBUILD_ALWAYS TRUE\n"
 		    "\t\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		    "\t\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -579,7 +646,7 @@ TEST(gen_cmake_proj_unknown)
 		    "\t\t\t\t)\n"
 		    "\t\t\t\tadd_test(\n"
 		    "\t\t\t\t\tNAME ${arch}-${conf}\n"
-		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
+		    "\t\t\t\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --test-dir ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		    "\t\t\t\t)\n"
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
@@ -617,19 +684,32 @@ TEST(gen_cmake_proj_unknown)
 		    "endif()\n"
 		    "\n"
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tset(ctest_config -C $<CONFIG>)\n"
+		    "\tendif()\n"
+		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
+		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
+		    "if(counters)\n"
+		    "\tfile(REMOVE ${counters})\n"
+		    "endif()\n"
+		    "]=])\n"
 		    "\tadd_custom_target(cov\n"
+		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
+		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
 		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
 		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
 		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude "
-		    "\\\"*/example/*\\\" --exclude \\\"*/tmp/*\\\"\\;\n"
+		    "--exclude \\\"*/example/*\\\"\\;\n"
 		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
 		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && open ${DIR_TMP_COV}index.html || true\\;\n"
 		    "\t\tfi\n"
 		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
 		    "\t)\n"
+		    "\tif(cov_dependencies)\n"
+		    "\t\tadd_dependencies(cov ${cov_dependencies})\n"
+		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len);
+		    tmp.len - 1087);
 
 	fs_reads(&com.fs, STRV("pkg.cmake"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -858,6 +938,7 @@ TEST(gen_cmake_proj_test)
 		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
 		    "\t)\n"
 		    "endif()\n"
+		    "list(APPEND cov_dependencies ${PN}_${TN})\n"
 		    "add_test(\n"
 		    "\tNAME ${PN}_${TN}\n"
 		    "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"
@@ -1989,6 +2070,7 @@ TEST(gen_cmake_pkg_test)
 		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
 		    "\t)\n"
 		    "endif()\n"
+		    "list(APPEND cov_dependencies ${PN}_${TN})\n"
 		    "add_test(\n"
 		    "\tNAME ${PN}_${TN}\n"
 		    "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"
@@ -2042,6 +2124,7 @@ TEST(gen_cmake_pkg_test_inc_priv)
 		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
 		    "\t)\n"
 		    "endif()\n"
+		    "list(APPEND cov_dependencies ${PN}_${TN})\n"
 		    "add_test(\n"
 		    "\tNAME ${PN}_${TN}\n"
 		    "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"
@@ -2094,6 +2177,7 @@ TEST(gen_cmake_pkg_test_out)
 		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
 		    "\t)\n"
 		    "endif()\n"
+		    "list(APPEND cov_dependencies ${PN}_${TN})\n"
 		    "add_test(\n"
 		    "\tNAME ${PN}_${TN}\n"
 		    "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"
@@ -2172,6 +2256,7 @@ TEST(gen_cmake_pkg_test_lib)
 		    "\t)\n"
 		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE _lib)\n"
+		    "list(APPEND cov_dependencies ${PN}_${TN})\n"
 		    "add_test(\n"
 		    "\tNAME ${PN}_${TN}\n"
 		    "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"
@@ -2225,6 +2310,7 @@ TEST(gen_cmake_pkg_test_drv)
 		    "\t)\n"
 		    "endif()\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_>)\n"
+		    "list(APPEND cov_dependencies ${PN}_${TN})\n"
 		    "add_test(\n"
 		    "\tNAME ${PN}_${TN}\n"
 		    "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"
@@ -2314,6 +2400,7 @@ TEST(gen_cmake_pkg_test_drv_inc)
 		    "endif()\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_>)\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE $<TARGET_PROPERTY:_,INTERFACE_INCLUDE_DIRECTORIES>)\n"
+		    "list(APPEND cov_dependencies ${PN}_${TN})\n"
 		    "add_test(\n"
 		    "\tNAME ${PN}_${TN}\n"
 		    "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"

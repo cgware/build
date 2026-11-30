@@ -964,7 +964,7 @@ TEST(gen_make_proj_test)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_test(&com, STRV("M")), 0);
 
-	char buf[5632] = {0};
+	char buf[6656] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -1064,6 +1064,8 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "COV_PROFILE_DIR = $(abspath $(DIR_OUT_INT)$(PN)/cov)\n"
+		    "\n"
 		    "define _test\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_TST_FILE)\n"
 		    "\n"
@@ -1093,16 +1095,22 @@ TEST(gen_make_proj_test)
 		    "endif\n"
 		    "endif\n"
 		    "\n",
-		    3953);
+		    4007);
 
-	EXPECT_STRN(tmp.data + 3953,
+	EXPECT_STRN(tmp.data + 4007,
 		    "$(DIR_OUT_INT)$(PN)/lcov.info: $(DIR_OUT_TST_FILE)\n"
-		    "\trm -rf $(PKGSRC_GCDA) $(PKGDRV_GCDA)\n"
-		    "\t$(DIR_OUT_TST_FILE)\n"
+		    "\trm -rf $(COV_PROFILE_DIR)\n"
+		    "\tmkdir -p $(COV_PROFILE_DIR)/capture\n"
+		    "\tGCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)\n"
 		    "ifneq ($(PKGSRC_GCDA)$(PKGDRV_GCDA),)\n"
-		    "\tlcov -q -c -o $$@ -d $(DIR_OUT) --include \"$(abspath $(DIR_PKG))/*\" $(LCOV_IGNORE_UNUSED) --exclude \"*/test/*\" "
+		    "\tfor data in $(abspath $(PKGSRC_GCDA) $(PKGDRV_GCDA)); do if [ -f \"$(COV_PROFILE_DIR)$$$$data\" ]; then "
+		    "dir=\"$(COV_PROFILE_DIR)/capture$$$${data%/*}\"; mkdir -p \"$$$$dir\" && "
+		    "cp \"$(COV_PROFILE_DIR)$$$$data\" \"$$$${data%.gcda}.gcno\" \"$$$$dir\" || exit 1; fi; done\n"
+		    "\tlcov -q -c -o $$@.tmp -d $(COV_PROFILE_DIR)/capture --include \"$(abspath $(DIR_PKG))/*\" $(LCOV_IGNORE_UNUSED) --exclude \"*/test/*\" "
 		    "--exclude \"*/example/*\"\n"
+		    "\tmv $$@.tmp $$@\n"
 		    "endif\n"
+		    "\trm -rf $(COV_PROFILE_DIR)\n"
 		    "\n"
 		    "endif\n"
 		    "$(DIR_OUT_TST_FILE): $($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) $(PKGTST_OBJ) "
@@ -1145,7 +1153,7 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _cov,$(a),$(c)))))\n"
 		    "\n",
-		    tmp.len - 3953);
+		    tmp.len - 4007);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,

@@ -1183,6 +1183,12 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	}
 
 	if (types[TARGET_TYPE_TST]) {
+		make_var(&make, STRV("COV_PROFILE_DIR"), MAKE_VAR_REF, &act);
+		make_var_add_val(&make, act, MSTR(STRV("$(abspath $(DIR_OUT_INT)$(PN)/cov)")));
+		make_add_act(&make, root, act);
+		make_empty(&make, &act);
+		make_add_act(&make, root, act);
+
 		buf.len = 0;
 		str_cat(&buf, STRV("_"));
 		str_cat(&buf, defines[TARGET_TYPE_TST].name);
@@ -1265,18 +1271,32 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_act_t def_lcov;
 		make_rule(&make, MRULE(MSTR(STRV("$(DIR_OUT_INT)$(PN)/lcov.info"))), 1, &def_lcov);
 		make_rule_add_depend(&make, def_lcov, MRULE(MVAR(mvars[DIR_OUT_TST_FILE])));
-		make_cmd(&make, MCMD(STRV("rm -rf $(PKGSRC_GCDA) $(PKGDRV_GCDA)")), &act);
+		make_cmd(&make, MCMD(STRV("rm -rf $(COV_PROFILE_DIR)")), &act);
 		make_rule_add_act(&make, def_lcov, act);
-		make_cmd(&make, MCMD(STRV("$(DIR_OUT_TST_FILE)")), &act);
+		make_cmd(&make, MCMD(STRV("mkdir -p $(COV_PROFILE_DIR)/capture")), &act);
+		make_rule_add_act(&make, def_lcov, act);
+		make_cmd(&make, MCMD(STRV("GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)")), &act);
 		make_rule_add_act(&make, def_lcov, act);
 
 		make_ifneq(&make, MSTR(STRV("$(PKGSRC_GCDA)$(PKGDRV_GCDA)")), MSTR(STRV_NULL), &if_gcda);
 		make_rule_add_act(&make, def_lcov, if_gcda);
+		// GCOV_PREFIX relocates counters. Pair them with the notes from the same objects for gcov.
 		make_cmd(&make,
-			 MCMD(STRV("lcov -q -c -o $$@ -d $(DIR_OUT) --include \"$(abspath $(DIR_PKG))/*\" $(LCOV_IGNORE_UNUSED) --exclude "
-				   "\"*/test/*\" --exclude \"*/example/*\"")),
+			 MCMD(STRV("for data in $(abspath $(PKGSRC_GCDA) $(PKGDRV_GCDA)); do "
+				   "if [ -f \"$(COV_PROFILE_DIR)$$$$data\" ]; then "
+				   "dir=\"$(COV_PROFILE_DIR)/capture$$$${data%/*}\"; mkdir -p \"$$$$dir\" && "
+				   "cp \"$(COV_PROFILE_DIR)$$$$data\" \"$$$${data%.gcda}.gcno\" \"$$$$dir\" || exit 1; fi; done")),
 			 &act);
 		make_if_add_true_act(&make, if_gcda, act);
+		make_cmd(&make,
+			 MCMD(STRV("lcov -q -c -o $$@.tmp -d $(COV_PROFILE_DIR)/capture --include \"$(abspath $(DIR_PKG))/*\" "
+				   "$(LCOV_IGNORE_UNUSED) --exclude \"*/test/*\" --exclude \"*/example/*\"")),
+			 &act);
+		make_if_add_true_act(&make, if_gcda, act);
+		make_cmd(&make, MCMD(STRV("mv $$@.tmp $$@")), &act);
+		make_if_add_true_act(&make, if_gcda, act);
+		make_cmd(&make, MCMD(STRV("rm -rf $(COV_PROFILE_DIR)")), &act);
+		make_rule_add_act(&make, def_lcov, act);
 		make_if_add_true_act(&make, if_debug, def_lcov);
 
 		make_act_t def_rule_target;
