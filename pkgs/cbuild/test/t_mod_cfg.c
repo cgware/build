@@ -721,7 +721,7 @@ TESTP(config_cfg_ext_invalid, mod_t *mod, const config_schema_t *schema)
 	mod_cfg_ctx_init(&ctx);
 
 	log_set_quiet(0, 1);
-	EXPECT_EQ(load_build_cfg(mod, &ctx, schema, STRV("ext:\nrepo\n"), STRV_NULL, STRV_NULL, DST_STD()), 1);
+	EXPECT_EQ(load_build_cfg(mod, &ctx, schema, STRV("ext:\nrepo\n"), STRV_NULL, STRV_NULL, DST_NONE()), 1);
 	log_set_quiet(0, 0);
 
 	mod_cfg_ctx_free(&ctx);

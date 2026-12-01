@@ -466,6 +466,10 @@ TEST(gen_make_proj_unknown)
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "ifeq ($(CBUILD_PROGRESS),1)\n"
+		    "cbuild_progress = $(if $(cbuild_seen_$1),,$(eval cbuild_seen_$1 := 1)$(info CBUILD_TARGET $1))\n"
+		    "endif\n"
+		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
 		    tmp.len);
@@ -602,6 +606,7 @@ TEST(gen_make_proj_exe)
 		    "\n"
 		    "$(DIR_OUT_BIN_FILE): $($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) $(PKGSRC_OBJ) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) $(LDFLAGS) $(LDFLAGS_$(CONFIG)) -o $$@ $(PKGSRC_OBJ) "
 		    "$($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) "
@@ -609,6 +614,7 @@ TEST(gen_make_proj_exe)
 		    "\n"
 		    "$(DIR_OUT_INT_SRC)%.o: $(DIR_PKG_SRC)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
 		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<\n"
@@ -618,6 +624,10 @@ TEST(gen_make_proj_exe)
 		    "define exe\n"
 		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _exe,$(a),$(c)))))\n"
 		    "endef\n"
+		    "\n"
+		    "ifeq ($(CBUILD_PROGRESS),1)\n"
+		    "cbuild_progress = $(if $(cbuild_seen_$1),,$(eval cbuild_seen_$1 := 1)$(info CBUILD_TARGET $1))\n"
+		    "endif\n"
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
@@ -736,7 +746,10 @@ TEST(gen_make_proj_lib)
 		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
-		    "\n"
+		    "\n",
+		    3106);
+
+	EXPECT_STRN(tmp.data + 3106,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -756,11 +769,13 @@ TEST(gen_make_proj_lib)
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile: $(DIR_OUT_LIB_FILE)\n"
 		    "\n"
 		    "$(DIR_OUT_LIB_FILE): $(PKGSRC_OBJ)\n"
+		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\tar rcs $$@ $(PKGSRC_OBJ)\n"
 		    "\n"
 		    "$(DIR_OUT_INT_SRC)%.o: $(DIR_PKG_SRC)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
 		    "$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
 		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<\n"
@@ -771,9 +786,13 @@ TEST(gen_make_proj_lib)
 		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _lib,$(a),$(c)))))\n"
 		    "endef\n"
 		    "\n"
+		    "ifeq ($(CBUILD_PROGRESS),1)\n"
+		    "cbuild_progress = $(if $(cbuild_seen_$1),,$(eval cbuild_seen_$1 := 1)$(info CBUILD_TARGET $1))\n"
+		    "endif\n"
+		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len);
+		    tmp.len - 3106);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -888,7 +907,10 @@ TEST(gen_make_proj_ext)
 		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
-		    "\n"
+		    "\n",
+		    3106);
+
+	EXPECT_STRN(tmp.data + 3106,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -920,6 +942,7 @@ TEST(gen_make_proj_ext)
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile: $(DIR_OUT_EXT_FILE)\n"
 		    "\n"
 		    "$(DIR_OUT_EXT_FILE): $(DIR_TMP_EXT_PKG_SRC)\n"
+		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D) $(DIR_TMP_EXT_PKG_BUILD)\n"
 		    "\tcd $(TGT_BUILD) && $(if $(strip $(TGT_PREP)),$(TGT_PREP),:)\n"
 		    "\tcd $(TGT_BUILD) && $(if $(strip $(TGT_CONF)),$(TGT_CONF),:)\n"
@@ -932,9 +955,13 @@ TEST(gen_make_proj_ext)
 		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _ext,$(a),$(c)))))\n"
 		    "endef\n"
 		    "\n"
+		    "ifeq ($(CBUILD_PROGRESS),1)\n"
+		    "cbuild_progress = $(if $(cbuild_seen_$1),,$(eval cbuild_seen_$1 := 1)$(info CBUILD_TARGET $1))\n"
+		    "endif\n"
+		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len);
+		    tmp.len - 3106);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -1064,8 +1091,11 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "cbuild_run = $(if $(CBUILD_LAUNCHER),\"$$CBUILD_LAUNCHER\" --run)\n"
 		    "COV_PROFILE_DIR = $(abspath $(DIR_OUT_INT)$(PN)/cov)\n"
-		    "\n"
+		    "\n",
+		    3275);
+	EXPECT_STRN(tmp.data + 3275,
 		    "define _test\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_TST_FILE)\n"
 		    "\n"
@@ -1080,7 +1110,7 @@ TEST(gen_make_proj_test)
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/test: $(DIR_OUT_INT)$(PN)/.test\n"
 		    "\n"
 		    "$(DIR_OUT_INT)$(PN)/.test: $(DIR_OUT_TST_FILE)\n"
-		    "\t$(DIR_OUT_TST_FILE)\n"
+		    "\t$$(cbuild_run) $(DIR_OUT_TST_FILE)\n"
 		    "\t@touch $(DIR_OUT_INT)$(PN)/.test\n"
 		    "\n"
 		    "ifeq ($(CONFIG),Debug)\n"
@@ -1091,22 +1121,20 @@ TEST(gen_make_proj_test)
 		    "\tmkdir -pv $(DIR_TMP_COV)\n"
 		    "\tgenhtml -q -o $(DIR_TMP_COV) $$^\n"
 		    "ifeq ($(OPEN),1)\n"
-		    "\topen $(DIR_TMP_COV)index.html\n"
+		    "\t$$(cbuild_run) open $(DIR_TMP_COV)index.html\n"
 		    "endif\n"
 		    "endif\n"
-		    "\n",
-		    4007);
-
-	EXPECT_STRN(tmp.data + 4007,
+		    "\n"
 		    "$(DIR_OUT_INT)$(PN)/lcov.info: $(DIR_OUT_TST_FILE)\n"
 		    "\trm -rf $(COV_PROFILE_DIR)\n"
 		    "\tmkdir -p $(COV_PROFILE_DIR)/capture\n"
-		    "\tGCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)\n"
+		    "\tGCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $$(cbuild_run) $(DIR_OUT_TST_FILE)\n"
 		    "ifneq ($(PKGSRC_GCDA)$(PKGDRV_GCDA),)\n"
 		    "\tfor data in $(abspath $(PKGSRC_GCDA) $(PKGDRV_GCDA)); do if [ -f \"$(COV_PROFILE_DIR)$$$$data\" ]; then "
 		    "dir=\"$(COV_PROFILE_DIR)/capture$$$${data%/*}\"; mkdir -p \"$$$$dir\" && "
 		    "cp \"$(COV_PROFILE_DIR)$$$$data\" \"$$$${data%.gcda}.gcno\" \"$$$$dir\" || exit 1; fi; done\n"
-		    "\tlcov -q -c -o $$@.tmp -d $(COV_PROFILE_DIR)/capture --include \"$(abspath $(DIR_PKG))/*\" $(LCOV_IGNORE_UNUSED) --exclude \"*/test/*\" "
+		    "\tlcov -q -c -o $$@.tmp -d $(COV_PROFILE_DIR)/capture --include \"$(abspath $(DIR_PKG))/*\" $(LCOV_IGNORE_UNUSED) "
+		    "--exclude \"*/test/*\" "
 		    "--exclude \"*/example/*\"\n"
 		    "\tmv $$@.tmp $$@\n"
 		    "endif\n"
@@ -1115,6 +1143,7 @@ TEST(gen_make_proj_test)
 		    "endif\n"
 		    "$(DIR_OUT_TST_FILE): $($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) $(PKGTST_OBJ) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) $(LDFLAGS) $(LDFLAGS_$(CONFIG)) -o $$@ $(PKGTST_OBJ) "
 		    "$($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) "
@@ -1122,6 +1151,7 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "$(DIR_OUT_INT_TST)%.o: $(DIR_PKG_TST)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_TST:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
 		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) -o $$@ $$<\n"
@@ -1131,6 +1161,10 @@ TEST(gen_make_proj_test)
 		    "define test\n"
 		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _test,$(a),$(c)))))\n"
 		    "endef\n"
+		    "\n"
+		    "ifeq ($(CBUILD_PROGRESS),1)\n"
+		    "cbuild_progress = $(if $(cbuild_seen_$1),,$(eval cbuild_seen_$1 := 1)$(info CBUILD_TARGET $1))\n"
+		    "endif\n"
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n"
@@ -1142,7 +1176,7 @@ TEST(gen_make_proj_test)
 		    "ifneq ($(GCDA_$(ARCH)_$(CONFIG)),)\n"
 		    "\tgenhtml -q -o $(DIR_TMP_COV) $$^\n"
 		    "ifeq ($(OPEN),1)\n"
-		    "\topen $(DIR_TMP_COV)index.html\n"
+		    "\t$$(cbuild_run) open $(DIR_TMP_COV)index.html\n"
 		    "endif\n"
 		    "endif\n"
 		    "\n"
@@ -1153,7 +1187,7 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _cov,$(a),$(c)))))\n"
 		    "\n",
-		    tmp.len - 4007);
+		    tmp.len - 3275);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,

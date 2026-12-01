@@ -528,6 +528,7 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			  f,
 			  STRV("add_custom_target(${PN}_${TN}_build\n"
 			       "\tALL\n"
+			       "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
 			       "\tCOMMAND ${TGT_PREP}\n"
 			       "\tCOMMAND ${TGT_CONF}\n"
 			       "\tCOMMAND ${TGT_COMP}\n"
@@ -636,15 +637,19 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 
 		fs_writes(fs,
 			  f,
-			  STRV("list(APPEND cov_dependencies ${PN}_${TN})\n"
-			       "add_test(\n"
-			       "\tNAME ${PN}_${TN}\n"
-			       "\tCOMMAND $<TARGET_FILE:${PN}_${TN}>\n"
-			       ")\n"));
+			  STRV("list(APPEND test_dependencies ${PN}_${TN})\n"
+			       "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"));
 		break;
 	}
 	default:
 		break;
+	}
+
+	if (target->type == TARGET_TYPE_EXE || target->type == TARGET_TYPE_LIB || target->type == TARGET_TYPE_TST) {
+		fs_writes(fs,
+			  f,
+			  STRV("add_custom_command(TARGET ${PN}_${TN} PRE_LINK\n"
+			       "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\" VERBATIM)\n"));
 	}
 
 	strv_t values[__VARS_CNT] = {0};
@@ -1000,9 +1005,10 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "\t\tendif()\n"
 		       "\n"
 		       "\t\tif(is_multi_config)\n"
-		       "\t\t\tlist(APPEND cov_dependencies ${arch})\n"
+		       "\t\t\tlist(APPEND test_dependencies ${arch})\n"
 		       "\t\t\tExternalProject_Add(${arch}\n"
 		       "\t\t\t\tBUILD_ALWAYS TRUE\n"
+		       "\t\t\t\tUSES_TERMINAL_BUILD TRUE\n"
 		       "\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		       "\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}\n"
 		       "\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -1014,9 +1020,10 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "\t\t\t)\n"
 		       "\t\telse()\n"
 		       "\t\t\tforeach(conf IN LISTS CONFIGS)\n"
-		       "\t\t\t\tlist(APPEND cov_dependencies ${arch}-${conf})\n"
+		       "\t\t\t\tlist(APPEND test_dependencies ${arch}-${conf})\n"
 		       "\t\t\t\tExternalProject_Add(${arch}-${conf}\n"
 		       "\t\t\t\t\tBUILD_ALWAYS TRUE\n"
+		       "\t\t\t\t\tUSES_TERMINAL_BUILD TRUE\n"
 		       "\t\t\t\t\tSOURCE_DIR ${CMAKE_SOURCE_DIR}\n"
 		       "\t\t\t\t\tBINARY_DIR ${CMAKE_BINARY_DIR}/${arch}-${conf}\n"
 		       "\t\t\t\t\tINSTALL_COMMAND \"\"\n"
@@ -1106,6 +1113,15 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "\tendif()\n"));
 
 	if (proj->pkgs.cnt > 0) {
+		fs_writes(drv->fs,
+			  f,
+			  STRV("\tset(cbuild_progress_script \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_progress.cmake\")\n"
+			       "\tfile(WRITE \"${cbuild_progress_script}\" [=[\n"
+			       "if(\"$ENV{CBUILD_PROGRESS}\" STREQUAL \"1\")\n"
+			       "\tmessage(STATUS \"CBUILD_TARGET ${target}\")\n"
+			       "endif()\n"
+			       "]=])\n"));
+
 		arr_t order = {0};
 		arr_init(&order, proj->pkgs.cnt, sizeof(uint), alloc);
 		ret |= proj_graph_toposort_packages(proj, &order, alloc);
@@ -1127,20 +1143,63 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		}
 
 		arr_free(&order);
+		fs_writes(drv->fs, f, STRV(
+			"\tif(cbuild_tests)\n"
+			"\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests.cmake\")\n"
+			"\t\tset_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES \"${test_file}\")\n"
+			"\t\tif(is_multi_config)\n"
+			"\t\t\tfile(WRITE \"${test_file}\" [=[\n"
+			"string(TOLOWER \"${CTEST_CONFIGURATION_TYPE}\" config)\n"
+			"set(config_file \"${CMAKE_CURRENT_LIST_DIR}/cbuild_tests-${config}.cmake\")\n"
+			"if(EXISTS \"${config_file}\")\n"
+			"\tinclude(\"${config_file}\")\n"
+			"else()\n"
+			"]=])\n"
+			"\t\t\tforeach(name IN LISTS test_dependencies)\n"
+			"\t\t\t\tfile(APPEND \"${test_file}\" \"  add_test([=[${name}]=] NOT_AVAILABLE)\\n\")\n"
+			"\t\t\tendforeach()\n"
+			"\t\t\tfile(APPEND \"${test_file}\" \"endif()\\n\")\n"
+			"\t\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests-$<LOWER_CASE:$<CONFIG>>.cmake\")\n"
+			"\t\tendif()\n"
+			"\t\tstring(CONCAT test_commands [=[\n"
+			"function(cbuild_add_test name program)\n"
+			"\tif(DEFINED ENV{CBUILD_LAUNCHER})\n"
+			"\t\tadd_test(\"${name}\" \"$ENV{CBUILD_LAUNCHER}\" --run \"${program}\")\n"
+			"\telse()\n"
+			"\t\tadd_test(\"${name}\" \"${program}\")\n"
+			"\tendif()\n"
+			"endfunction()\n"
+			"]=] \"${cbuild_tests}\")\n"
+			"\t\tfile(GENERATE OUTPUT \"${test_file}\" CONTENT \"${test_commands}\")\n"
+			"\tendif()\n"));
 	}
 
 	fs_writes(drv->fs,
 		  f,
 		  STRV("endif()\n"
 		       "\n"
+		       "if(is_multi_config)\n"
+		       "\tset(ctest_config -C $<CONFIG>)\n"
+		       "endif()\n"
+		       "add_custom_target(cbuild-run-tests\n"
+		       "\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
+		       ")\n"
+		       "if(test_dependencies)\n"
+		       "\tadd_dependencies(cbuild-run-tests ${test_dependencies})\n"
+		       "endif()\n"
+		       "\n"
 		       "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		       "\tif(is_multi_config)\n"
-		       "\t\tset(ctest_config -C $<CONFIG>)\n"
-		       "\tendif()\n"
 		       "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
 		       "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
 		       "if(counters)\n"
 		       "\tfile(REMOVE ${counters})\n"
+		       "endif()\n"
+		       "]=])\n"
+		       "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake\" [=[\n"
+		       "if(DEFINED ENV{CBUILD_LAUNCHER})\n"
+		       "\texecute_process(COMMAND \"$ENV{CBUILD_LAUNCHER}\" --run open \"${report}\")\n"
+		       "else()\n"
+		       "\texecute_process(COMMAND open \"${report}\")\n"
 		       "endif()\n"
 		       "]=])\n"
 		       "\tadd_custom_target(cov\n"
@@ -1151,12 +1210,12 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude "
 		       "\\\"*/test/*\\\" --exclude \\\"*/example/*\\\"\\;\n"
 		       "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
-		       "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && open ${DIR_TMP_COV}index.html || true\\;\n"
+		       "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P ${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
 		       "\t\tfi\n"
 		       "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
 		       "\t)\n"
-		       "\tif(cov_dependencies)\n"
-		       "\t\tadd_dependencies(cov ${cov_dependencies})\n"
+		       "\tif(test_dependencies)\n"
+		       "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		       "\tendif()\n"
 		       "endif()\n"));
 

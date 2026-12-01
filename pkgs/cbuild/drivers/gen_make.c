@@ -534,6 +534,13 @@ static int gen_pkg(const proj_t *proj, const vars_t *vars, make_t *make, fs_t *f
 	return 0;
 }
 
+static void add_target_progress(make_t *make, make_act_t rule)
+{
+	make_act_t act;
+	make_cmd(make, MCMD(STRV("$$(call cbuild_progress,$(PN)_$(TN))")), &act);
+	make_rule_add_act(make, rule, act);
+}
+
 static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir, strv_t build_dir)
 {
 	if (drv == NULL || proj == NULL) {
@@ -928,6 +935,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_target, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
 		make_def_add_act(&make, def, def_rule_target);
 
+		add_target_progress(&make, def_rule_target);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 		make_rule_add_act(&make, def_rule_target, act);
 		make_cmd(&make,
@@ -942,6 +950,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
+		add_target_progress(&make, def_rule_obj);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 		make_rule_add_act(&make, def_rule_obj, act);
 		make_cmd(&make,
@@ -1009,6 +1018,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_act_t def_rule_target;
 		make_rule(&make, MRULE(MVAR(mvars[DIR_OUT_LIB_FILE])), 1, &def_rule_target);
 		make_rule_add_depend(&make, def_rule_target, MRULE(MVAR(objs[PKGSRC_OBJ].var)));
+		add_target_progress(&make, def_rule_target);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 		make_rule_add_act(&make, def_rule_target, act);
 		make_cmd(&make, MCMD(STRV("ar rcs $$@ $(PKGSRC_OBJ)")), &act);
@@ -1021,6 +1031,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))"))));
+		add_target_progress(&make, def_rule_obj);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 		make_rule_add_act(&make, def_rule_obj, act);
 		make_cmd(&make,
@@ -1085,6 +1096,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGDRV_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))"))));
+		add_target_progress(&make, def_rule_obj);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 		make_rule_add_act(&make, def_rule_obj, act);
 		make_cmd(&make,
@@ -1148,6 +1160,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_target, MRULE(MSTR(STRV("$(DIR_TMP_EXT_PKG_SRC)"))));
 		make_def_add_act(&make, def, def_rule_target);
 
+		add_target_progress(&make, def_rule_target);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D) $(DIR_TMP_EXT_PKG_BUILD)")), &act);
 		make_rule_add_act(&make, def_rule_target, act);
 
@@ -1183,6 +1196,9 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	}
 
 	if (types[TARGET_TYPE_TST]) {
+		make_var(&make, STRV("cbuild_run"), MAKE_VAR_REF, &act);
+		make_var_add_val(&make, act, MSTR(STRV("$(if $(CBUILD_LAUNCHER),\"$$CBUILD_LAUNCHER\" --run)")));
+		make_add_act(&make, root, act);
 		make_var(&make, STRV("COV_PROFILE_DIR"), MAKE_VAR_REF, &act);
 		make_var_add_val(&make, act, MSTR(STRV("$(abspath $(DIR_OUT_INT)$(PN)/cov)")));
 		make_add_act(&make, root, act);
@@ -1232,7 +1248,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_act_t def_dottest;
 		make_rule(&make, MRULE(MSTR(STRV("$(DIR_OUT_INT)$(PN)/.test"))), 1, &def_dottest);
 		make_rule_add_depend(&make, def_dottest, MRULE(MVAR(mvars[DIR_OUT_TST_FILE])));
-		make_cmd(&make, MCMD(STRV("$(DIR_OUT_TST_FILE)")), &act);
+		make_cmd(&make, MCMD(STRV("$$(cbuild_run) $(DIR_OUT_TST_FILE)")), &act);
 		make_rule_add_act(&make, def_dottest, act);
 		make_cmd(&make, MCMD(STRV("@touch $(DIR_OUT_INT)$(PN)/.test")), &act);
 		make_rule_add_act(&make, def_dottest, act);
@@ -1265,7 +1281,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_act_t if_open;
 		make_ifeq(&make, MSTR(STRV("$(OPEN)")), MSTR(STRV("1")), &if_open);
 		make_if_add_true_act(&make, if_gcda, if_open);
-		make_cmd(&make, MCMD(STRV("open $(DIR_TMP_COV)index.html")), &act);
+		make_cmd(&make, MCMD(STRV("$$(cbuild_run) open $(DIR_TMP_COV)index.html")), &act);
 		make_if_add_true_act(&make, if_open, act);
 
 		make_act_t def_lcov;
@@ -1275,7 +1291,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_act(&make, def_lcov, act);
 		make_cmd(&make, MCMD(STRV("mkdir -p $(COV_PROFILE_DIR)/capture")), &act);
 		make_rule_add_act(&make, def_lcov, act);
-		make_cmd(&make, MCMD(STRV("GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)")), &act);
+		make_cmd(&make, MCMD(STRV("GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $$(cbuild_run) $(DIR_OUT_TST_FILE)")), &act);
 		make_rule_add_act(&make, def_lcov, act);
 
 		make_ifneq(&make, MSTR(STRV("$(PKGSRC_GCDA)$(PKGDRV_GCDA)")), MSTR(STRV_NULL), &if_gcda);
@@ -1306,6 +1322,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_target, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
 		make_def_add_act(&make, def, def_rule_target);
 
+		add_target_progress(&make, def_rule_target);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 		make_rule_add_act(&make, def_rule_target, act);
 		make_cmd(&make,
@@ -1320,6 +1337,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
+		add_target_progress(&make, def_rule_obj);
 		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 		make_rule_add_act(&make, def_rule_obj, act);
 		make_cmd(&make,
@@ -1349,6 +1367,15 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	}
 
 	if (proj->targets.cnt > 0) {
+		make_act_t if_progress;
+		make_ifeq(&make, MSTR(STRV("$(CBUILD_PROGRESS)")), MSTR(STRV("1")), &if_progress);
+		make_add_act(&make, root, if_progress);
+		make_var(&make, STRV("cbuild_progress"), MAKE_VAR_REF, &act);
+		make_var_add_val(&make, act, MSTR(STRV("$(if $(cbuild_seen_$1),,$(eval cbuild_seen_$1 := 1)$(info CBUILD_TARGET $1))")));
+		make_if_add_true_act(&make, if_progress, act);
+		make_empty(&make, &act);
+		make_add_act(&make, root, act);
+
 		str_t buf2 = strz(16);
 
 		arr_t order = {0};
@@ -1419,7 +1446,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_act_t if_open;
 		make_ifeq(&make, MSTR(STRV("$(OPEN)")), MSTR(STRV("1")), &if_open);
 		make_if_add_true_act(&make, if_gcda, if_open);
-		make_cmd(&make, MCMD(STRV("open $(DIR_TMP_COV)index.html")), &act);
+		make_cmd(&make, MCMD(STRV("$$(cbuild_run) open $(DIR_TMP_COV)index.html")), &act);
 		make_if_add_true_act(&make, if_open, act);
 
 		make_rule(&make, MRULE(MSTR(STRV("cov"))), 1, &cov);

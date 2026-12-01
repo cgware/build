@@ -1,5 +1,7 @@
 #include "args.h"
+#include "build_log.h"
 #include "config_fs.h"
+#include "cproc.h"
 #include "log.h"
 #include "mem.h"
 #include "mod.h"
@@ -8,6 +10,8 @@
 #include "platform.h"
 #include "proj_cfg.h"
 #include "proj_gen.h"
+
+#include <string.h>
 
 static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t build_rel, int develop, str_t *buf)
 {
@@ -119,145 +123,172 @@ static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t
 	return ret;
 }
 
-static int cmake_build(proc_t *proc, strv_t build_path, strv_t target, strv_t config, strv_t gen_gen, str_t *buf)
+static char *next_word(char **cursor)
 {
-	buf->len = 0;
-	str_cat(buf, STRV("cmake --build \""));
-	str_cat(buf, build_path);
-	str_cat(buf, STRV("\""));
-	if (target.len > 0) {
-		str_cat(buf, STRV(" --target "));
-		size_t start = 0;
-		for (size_t i = 0; i <= target.len; i++) {
-			if (i == target.len || target.data[i] == ' ') {
-				strv_t tgt = STRVN(&target.data[start], i - start);
-				start	   = i + 1;
-				if (strv_eq(gen_gen, STRV("Visual Studio 18 2026"))) {
-					if (strv_eq(tgt, STRV("all"))) {
-						tgt = STRV("all_build");
-					} else if (strv_eq(tgt, STRV("test"))) {
-						tgt = STRV("run_tests");
-					}
-				}
-				str_cat(buf, tgt);
-				str_cat(buf, STRV(" "));
-			}
-		}
+	char *word = *cursor + strspn(*cursor, " \t");
+	if (!*word) {
+		return NULL;
 	}
-	if (config.len > 0 && strv_eq(gen_gen, STRV("Visual Studio 18 2026"))) {
-		str_cat(buf, STRV(" --config "));
-		str_cat(buf, config);
+	char *end = word + strcspn(word, " \t");
+	if (*end) {
+		*end++ = '\0';
 	}
-	log_info("build", "main", NULL, "building project: %.*s", buf->len, buf->data);
-	return proc_cmd(proc, STRVS(*buf));
+	*cursor = end;
+	return word;
 }
 
-static int compile(proc_t *proc, gen_driver_t *gen_driver, strv_t build_rel, strv_t genbuild_rel, strv_t gen_gen, strv_t arch, strv_t conf,
-		   strv_t target, int open, int compile, str_t *buf)
+static int run_targets(build_log_t *log, const char *const options[], size_t count, strv_t targets, int visual_studio, build_command_t command)
 {
-	path_t build_path    = {0};
-	path_t genbuild_path = {0};
-
-	path_init(&build_path, build_rel);
-	if (build_path.data[build_path.len - 1] == '/' || build_path.data[build_path.len - 1] == '\\') {
-		build_path.len--;
+	arr_t argv = {0};
+	str_t names = strn(targets.data, targets.len, targets.len + 1);
+	int ret = 1;
+	if (names.data && arr_init(&argv, (uint)count + 4, sizeof(const char *), ALLOC_STD)) {
+		ret = 0;
+		for (size_t i = 0; i < count; i++) {
+			if (options[i]) {
+				ret |= arr_addv(&argv, &options[i], NULL);
+			}
+		}
+		char *cursor = names.data;
+		const char *word;
+		while ((word = next_word(&cursor))) {
+			if (visual_studio && strcmp(word, "all") == 0) {
+				word = "all_build";
+			} else if (command == BUILD_COMPILE_CMAKE && strcmp(word, "test") == 0) {
+				word = "cbuild-run-tests";
+			}
+			ret |= arr_addv(&argv, &word, NULL);
+		}
+		const char *end = NULL;
+		ret |= arr_addv(&argv, &end, NULL);
+		if (!ret) {
+			ret = build_log_command(log, argv.data, command);
+		}
 	}
+	arr_free(&argv);
+	str_free(&names);
+	return ret;
+}
 
-	path_init(&genbuild_path, genbuild_rel);
-	if (genbuild_path.data[genbuild_path.len - 1] == '/' || genbuild_path.data[genbuild_path.len - 1] == '\\') {
-		genbuild_path.len--;
+static int configure_cmake(build_log_t *log, const char *build_path, const char *genbuild_path, const char *generator,
+			   str_t *arch, str_t *conf, int open)
+{
+	const char *argv[13] = {"cmake", "-S", build_path, "-B", genbuild_path, "-G", generator};
+	size_t count = 7;
+	str_t *settings[] = {arch, conf};
+	for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
+		if (settings[i]->data) {
+			for (char *p = settings[i]->data; *p; p++) {
+				if (*p == ' ' || *p == '\t') {
+					*p = ';';
+				}
+			}
+			argv[count++] = "-D";
+			argv[count++] = settings[i]->data;
+		}
 	}
+	argv[count++] = open ? "-DOPEN=1" : "-DOPEN=0";
+	argv[count] = NULL;
+	return build_log_command(log, argv, BUILD_CONFIGURE_CMAKE);
+}
 
-	if (strv_eq(gen_driver->param, STRV("M"))) {
-		buf->len = 0;
-		str_cat(buf, STRV("make -C \""));
-		str_cat(buf, STRVS(build_path));
-		str_cat(buf, STRV("\""));
-		if (target.len > 0) {
-			str_cat(buf, STRV(" "));
-			str_cat(buf, target);
-		}
-		if (arch.len > 0) {
-			str_cat(buf, STRV(" ARCHS=\""));
-			str_cat(buf, arch);
-			str_cat(buf, STRV("\""));
-		}
-		if (conf.len > 0) {
-			str_cat(buf, STRV(" CONFIGS=\""));
-			str_cat(buf, conf);
-			str_cat(buf, STRV("\""));
-		}
-		str_cat(buf, open ? STRV(" OPEN=1") : STRV(" OPEN=0"));
-		log_info("build", "main", NULL, "building project: %.*s", buf->len, buf->data);
-		int ret = proc_cmd(proc, STRVS(*buf));
-		if (ret) {
-			return ret;
+static int compile_cmake(build_log_t *log, const char *build_path, strv_t targets, strv_t configurations, int visual_studio)
+{
+	str_t configs = strn(configurations.data, configurations.len, configurations.len + 1);
+	if (!configs.data) {
+		return 1;
+	}
+	char *cursor = configs.data;
+	const char *config = next_word(&cursor);
+	int ret;
+	do {
+		int use_config = visual_studio && config;
+		const char *options[] = {"cmake", "-E", "env", "CBUILD_PROGRESS=1", "cmake", "--build", build_path,
+					 use_config ? "--config" : NULL, use_config ? config : NULL, targets.len ? "--target" : NULL};
+		ret = run_targets(log, options, sizeof(options) / sizeof(options[0]), targets, visual_studio, BUILD_COMPILE_CMAKE);
+	} while (!ret && visual_studio && (config = next_word(&cursor)));
+	str_free(&configs);
+	return ret;
+}
+
+static int compile(strv_t project, const gen_driver_t *gen_driver, const char *build_path, const char *genbuild_path, strv_t gen_gen,
+		   strv_t arch, strv_t conf, strv_t target, int open, int compile_only)
+{
+	str_t arch_arg = arch.len ? strf("ARCHS=%.*s", (int)arch.len, arch.data) : STR_NULL;
+	str_t conf_arg = conf.len ? strf("CONFIGS=%.*s", (int)conf.len, conf.data) : STR_NULL;
+	build_log_t log = {0};
+	int ret = 0;
+	if ((arch.len && !arch_arg.data) || (conf.len && !conf_arg.data)) {
+		ret = 1;
+	} else if (strv_eq(gen_driver->param, STRV("M"))) {
+		ret = build_log_open(&log, project, "make");
+		if (!ret) {
+			const char *options[] = {"make", "CBUILD_PROGRESS=1", "-C", build_path, arch_arg.data, conf_arg.data,
+						 open ? "OPEN=1" : "OPEN=0"};
+			ret = run_targets(&log, options, sizeof(options) / sizeof(options[0]), target, 0, BUILD_COMPILE_MAKE);
 		}
 	} else if (strv_eq(gen_driver->param, STRV("C"))) {
-		if (compile == 0) {
-			buf->len = 0;
-			str_cat(buf, STRV("cmake -S \""));
-			str_cat(buf, STRVS(build_path));
-			str_cat(buf, STRV("\" -B \""));
-			str_cat(buf, STRVS(genbuild_path));
-			str_cat(buf, STRV("\" -G \""));
-			str_cat(buf, gen_gen);
-			str_cat(buf, STRV("\""));
-			if (arch.len > 0) {
-				str_cat(buf, STRV(" -DARCHS=\""));
-				size_t start = 0;
-				for (size_t i = 0; i <= arch.len; i++) {
-					if (i == arch.len || arch.data[i] == ' ') {
-						str_cat(buf, STRVN(&arch.data[start], i - start));
-						if (i < arch.len) {
-							str_cat(buf, STRV(";"));
-						}
-						start = i + 1;
-					}
-				}
-				str_cat(buf, STRV("\""));
-			}
-			if (conf.len > 0) {
-				str_cat(buf, STRV(" -DCONFIGS=\""));
-				size_t start = 0;
-				for (size_t i = 0; i <= conf.len; i++) {
-					if (i == conf.len || conf.data[i] == ' ') {
-						str_cat(buf, STRVN(&conf.data[start], i - start));
-						if (i < conf.len) {
-							str_cat(buf, STRV(";"));
-						}
-						start = i + 1;
-					}
-				}
-				str_cat(buf, STRV("\""));
-			}
-
-			str_cat(buf, open ? STRV(" -DOPEN=1") : STRV(" -DOPEN=0"));
-			log_info("build", "main", NULL, "creating generator: %.*s", buf->len, buf->data);
-			int ret = proc_cmd(proc, STRVS(*buf));
-			if (ret) {
-				return ret;
-			}
+		ret = build_log_open(&log, project, "cmake");
+		if (!ret && !compile_only) {
+			ret = configure_cmake(&log, build_path, genbuild_path, gen_gen.data, &arch_arg, &conf_arg, open);
 		}
-
-		size_t start = 0;
-		for (size_t i = 0; i <= conf.len; i++) {
-			if (i == conf.len || conf.data[i] == ' ') {
-				int ret =
-					cmake_build(proc, STRVS(genbuild_path), target, STRVN(&conf.data[start], i - start), gen_gen, buf);
-				if (ret) {
-					return ret;
-				}
-				start = i + 1;
-			}
+		if (!ret) {
+			ret = compile_cmake(&log, genbuild_path, target, conf, strv_eq(gen_gen, STRV("Visual Studio 18 2026")));
 		}
 	}
+	str_free(&arch_arg);
+	str_free(&conf_arg);
+	return log.file ? build_log_close(&log, ret) : ret;
+}
 
+static int run_executable(const char *const argv[])
+{
+	const char *shared = cproc_getenv("CBUILD_OUTPUT");
+	char token[CPROC_OUTPUT_TOKEN_SIZE];
+	size_t len = shared ? strlen(shared) : 0;
+	if (!argv[0] || !len || len >= sizeof(token)) {
+		fprintf(stderr, "Missing executable or build output session\n");
+		return 1;
+	}
+	memcpy(token, shared, len + 1);
+	// The application owns its streams and may redirect its own children.
+	if (cproc_unsetenv("CBUILD_LAUNCHER") || cproc_unsetenv("CBUILD_OUTPUT")) {
+		fprintf(stderr, "Cannot clear the executable launcher environment\n");
+		return 1;
+	}
+	int code;
+	cerr_t err = cproc_exec_shared(token, argv, &code);
+	if (err) {
+		fprintf(stderr, "Cannot launch %s with build output streams: %s\n", argv[0], cerr_str(err));
+		return 1;
+	}
+	return code;
+}
+
+static int share_output(cproc_output_share_t **share)
+{
+	char token[CPROC_OUTPUT_TOKEN_SIZE], executable[32768];
+	cerr_t err = cproc_executable_path(executable, sizeof(executable));
+	if (!err) {
+		err = cproc_output_share(share, token, sizeof(token));
+	}
+	if (err) {
+		fprintf(stderr, "Cannot share executable output: %s\n", cerr_str(err));
+		return 1;
+	}
+	if (cproc_setenv("CBUILD_OUTPUT", token, 1) || cproc_setenv("CBUILD_LAUNCHER", executable, 1)) {
+		fprintf(stderr, "Cannot set the executable launcher environment\n");
+		return 1;
+	}
 	return 0;
 }
 
 int main(int argc, const char **argv)
 {
+	if (argc >= 2 && strcmp(argv[1], "--run") == 0) {
+		return run_executable(argv + 2);
+	}
+
 	mem_stats_t mem_stats = {0};
 	mem_stats_set(&mem_stats);
 
@@ -355,22 +386,18 @@ int main(int argc, const char **argv)
 	proc_t proc = {0};
 	proc_init(&proc, 0, 0, ALLOC_STD);
 
-	if (comp == 0 && build(&proc, STRVS(proj_dir), gen_driver, STRVS(build_rel), develop, &buf)) {
-		return 1;
-	}
+	int sink = log_add_file(stderr, LOG_ERROR);
+	int ret = !comp && build(&proc, STRVS(proj_dir), gen_driver, STRVS(build_rel), develop, &buf);
 
-	if (generate == 0 && compile(&proc,
-				     gen_driver,
-				     STRVS(build_rel),
-				     STRVS(genbuild_rel),
-				     STRVS(gen_gen),
-				     STRVS(arch),
-				     STRVS(conf),
-				     STRVS(target),
-				     open,
-				     comp,
-				     &buf)) {
-		return 1;
+	if (!ret && !generate) {
+		cproc_output_share_t *share = NULL;
+		if (target.len && !strv_eq(target, STRV("all"))) {
+			ret = share_output(&share);
+		}
+		if (!ret) {
+			ret = compile(proj_dir, gen_driver, build_rel.data, genbuild_rel.data, gen_gen, arch, conf, target, open, comp);
+		}
+		cproc_output_unshare(share);
 	}
 
 	str_free(&buf);
@@ -378,6 +405,9 @@ int main(int argc, const char **argv)
 
 	mem_free(gens, gen_drivers_cnt * sizeof(opt_enum_val_t));
 
+	if (sink >= 0) {
+		log_remove_callback(sink);
+	}
 	mem_print(DST_STD());
-	return 0;
+	return ret;
 }
