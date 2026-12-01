@@ -2,28 +2,46 @@
 
 #include "cfs.h"
 #include "cproc.h"
+#include "ctime.h"
 #include "mem.h"
 #include "str.h"
 #include "strbuf.h"
 
 #include <string.h>
 
-int build_log_open(build_log_t *log, strv_t project, const char *backend)
+int build_log_prefix(char *prefix, size_t size, strv_t project)
 {
-	int len = snprintf(log->path, sizeof(log->path), "%.*s/tmp", (int)project.len, project.data);
-	if (len < 0 || (size_t)len >= sizeof(log->path) || (!cfs_isdir(log->path) && cfs_mkdir(log->path) && !cfs_isdir(log->path))) {
+	int len = snprintf(prefix, size, "%.*s/tmp", (int)project.len, project.data);
+	if (len < 0 || (size_t)len >= size || (!cfs_isdir(prefix) && cfs_mkdir(prefix) && !cfs_isdir(prefix))) {
 		fprintf(stderr, "Cannot create the build log directory under %.*s\n", (int)project.len, project.data);
 		return 1;
 	}
-	size_t dir_len	      = (size_t)len;
-	size_t space	      = sizeof(log->path) - dir_len;
+	char timestamp[CTIME_BUF_SIZE];
+	if (c_time_format_utc(timestamp, sizeof(timestamp), c_time())) {
+		fprintf(stderr, "Cannot format build log timestamp\n");
+		return 1;
+	}
+
+	timestamp[10] = 'T';
+	timestamp[13] = timestamp[16] = '-';
+	size_t remaining	      = size - (size_t)len;
+	len			      = snprintf(prefix + len, remaining, "/%sZ-%d", timestamp, cproc_getpid());
+	if (len < 0 || (size_t)len >= remaining) {
+		fprintf(stderr, "Build log path is too long\n");
+		return 1;
+	}
+	return 0;
+}
+
+int build_log_open(build_log_t *log, const char *prefix, const char *name)
+{
 	unsigned int sequence = 0;
 	void *file	      = NULL;
 	cerr_t err;
 	do {
-		len = sequence ? snprintf(log->path + dir_len, space, "/%s-%d-%u.log", backend, cproc_getpid(), sequence)
-			       : snprintf(log->path + dir_len, space, "/%s-%d.log", backend, cproc_getpid());
-		if (len < 0 || (size_t)len >= space) {
+		int len = sequence ? snprintf(log->path, sizeof(log->path), "%s-%s-%u.log", prefix, name, sequence)
+				   : snprintf(log->path, sizeof(log->path), "%s-%s.log", prefix, name);
+		if (len < 0 || (size_t)len >= sizeof(log->path)) {
 			fprintf(stderr, "Build log path is too long\n");
 			return 1;
 		}
@@ -36,6 +54,22 @@ int build_log_open(build_log_t *log, strv_t project, const char *backend)
 	}
 	log->file = file;
 	return 0;
+}
+
+static size_t file_puts(dst_t dst, strv_t str)
+{
+	return fwrite(str.data, 1, str.len, dst.dst);
+}
+
+static size_t file_putv(dst_t dst, const char *fmt, va_list args)
+{
+	int len = vfprintf(dst.dst, fmt, args);
+	return len > 0 ? (size_t)len : 0;
+}
+
+dst_t build_log_dst(const build_log_t *log)
+{
+	return (dst_t){.puts = file_puts, .putv = file_putv, .dst = log->file};
 }
 
 static int show_diagnostic(const char *line, int *diagnostic)
