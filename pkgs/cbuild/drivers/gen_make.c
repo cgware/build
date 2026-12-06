@@ -483,6 +483,16 @@ static int gen_pkg(const proj_t *proj, const vars_t *vars, make_t *make, fs_t *f
 	}
 	make_inc_add_act(make, inc, act);
 
+	strv_t source = proj_get_str(proj, pkg->strs + PKG_STR_SOURCE_DIR);
+	if (source.len) {
+		path_t src;
+		path_init_s(&src, source, '/');
+		path_push_s(&src, STRV(""), '/');
+		make_var(make, STRV("$(PN)_SOURCE_DIR"), MAKE_VAR_INST, &act);
+		make_var_add_val(make, act, MSTR(STRVS(src)));
+		make_inc_add_act(make, inc, act);
+	}
+
 	strv_t uri = proj_get_str(proj, pkg->strs + PKG_STR_URI);
 	if (uri.len > 0) {
 		make_var(make, STRV("$(PN)_URI"), MAKE_VAR_INST, &act);
@@ -619,6 +629,18 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		case DIR_PROJ: {
 			path_calc_rel(build_dir, proj_dir, &tmp);
 			val = STRVS(tmp);
+			break;
+		}
+		case DIR_PKG: {
+			uint j = 0;
+			const pkg_t *pkg;
+			arr_foreach(&proj->pkgs, j, pkg)
+			{
+				if (proj_get_str(proj, pkg->strs + PKG_STR_SOURCE_DIR).len) {
+					val = STRV("$(or $($(PN)_SOURCE_DIR),$(DIR_PROJ)$(PKG_DIR))");
+					break;
+				}
+			}
 			break;
 		}
 		case DIR_PKG_DRV_C: {

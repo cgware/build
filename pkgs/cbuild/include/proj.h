@@ -72,6 +72,7 @@ typedef enum pkg_str_e {
 	PKG_STR_URI_NAME,
 	PKG_STR_URI_VER,
 	PKG_STR_URI_DIR,
+	PKG_STR_SOURCE_DIR,
 	__PKG_STR_CNT,
 } pkg_str_t;
 

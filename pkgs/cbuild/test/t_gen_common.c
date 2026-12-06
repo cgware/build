@@ -121,6 +121,27 @@ int t_gen_proj_lib(t_gen_common_t *com, strv_t p)
 	return drv.gen(&drv, &com->proj, STRV_NULL, STRV_NULL);
 }
 
+int t_gen_proj_local_lib(t_gen_common_t *com, strv_t p)
+{
+	fs_init(&com->fs, 4, 1, ALLOC_STD);
+	fs_mkdir(&com->fs, STRV("build"));
+	proj_init(&com->proj, 1, 1, ALLOC_STD);
+
+	uint id;
+	pkg_t *pkg = proj_add_pkg(&com->proj, &id);
+	proj_set_str(&com->proj, pkg->strs + PKG_STR_NAME, STRV("math"));
+	proj_set_str(&com->proj, pkg->strs + PKG_STR_PATH, STRV("local/math"));
+	proj_set_str(&com->proj, pkg->strs + PKG_STR_SOURCE_DIR, STRV("/external/math"));
+
+	target_t *target = proj_add_target(&com->proj, id, NULL);
+	proj_set_str(&com->proj, target->strs + TGT_STR_NAME, STRV("math"));
+	target->type = TARGET_TYPE_LIB;
+
+	gen_driver_t drv = t_gen_driver(p);
+	drv.fs		 = &com->fs;
+	return drv.gen(&drv, &com->proj, STRV(""), STRV("build/"));
+}
+
 int t_gen_proj_ext(t_gen_common_t *com, strv_t p)
 {
 	fs_init(&com->fs, 2, 1, ALLOC_STD);

@@ -1,5 +1,6 @@
 #include "mod_base.h"
 
+#include "cfs.h"
 #include "log.h"
 #include "path.h"
 
@@ -41,8 +42,16 @@ static int mod_base_apply_val(mod_t *mod, const config_schema_t *schema, const c
 	switch (v->op - mod->ops) {
 	case CONFIG_PKG_PATH: {
 		strv_t val = strvbuf_get(&config->strs, v->args.s);
-		proj_set_str(proj, pkg->strs + PKG_STR_PATH, val);
-		break;
+		if (cfs_path_root_len(val)) {
+			path_t dir;
+			path_init(&dir, STRV("local"));
+			if (!path_push(&dir, proj_get_str(proj, pkg->strs + PKG_STR_NAME))) {
+				return 1;
+			}
+			return proj_set_str(proj, pkg->strs + PKG_STR_SOURCE_DIR, val) ||
+			       proj_set_str(proj, pkg->strs + PKG_STR_PATH, STRVS(dir));
+		}
+		return proj_set_str(proj, pkg->strs + PKG_STR_PATH, val);
 	}
 	case CONFIG_PKG_DEPS: {
 		const size_t *str;

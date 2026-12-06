@@ -20,8 +20,9 @@ static int mod_pkgs_config_fs(mod_t *mod, config_t *config, config_t *tmp, const
 
 	path_t path = {0};
 	path_init(&path, proj_path);
-	path_push(&path, cur_path);
+	path_push(&path, STRV(""));
 	size_t path_len = path.len;
+	path_push(&path, cur_path);
 	path_push(&path, STRV("pkgs"));
 	size_t pkgs_path_len = path.len;
 

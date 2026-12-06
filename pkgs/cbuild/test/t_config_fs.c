@@ -4,7 +4,10 @@
 #include "mem.h"
 #include "mod_base.h"
 #include "path.h"
+#include "proj_cfg.h"
 #include "test.h"
+
+#include <stdio.h>
 
 typedef struct fail_alloc_ctx_s {
 	uint fail_at;
@@ -210,48 +213,236 @@ static int ext_str_full_config_fs(mod_t *mod, config_t *config, config_t *tmp, c
 	return 0;
 }
 
+typedef struct config_fs_ctx_s {
+	config_schema_t schema;
+	registry_t registry;
+	config_t config;
+	config_t tmp;
+	fs_t fs;
+	proc_t proc;
+	str_t buf;
+} config_fs_ctx_t;
+
+static void config_fs_ctx_init(config_fs_ctx_t *ctx)
+{
+	config_schema_init(&ctx->schema, 16, ALLOC_STD);
+	mod_base_init(0, &ctx->schema, ALLOC_STD);
+	mods_init(&ctx->schema);
+	registry_init(&ctx->registry, 4, ALLOC_STD);
+	config_init(&ctx->config, 8, ALLOC_STD);
+	config_init(&ctx->tmp, 8, ALLOC_STD);
+	fs_init(&ctx->fs, 8, 1, ALLOC_STD);
+	proc_init(&ctx->proc, 32, 1, ALLOC_STD);
+	ctx->buf = strz(512);
+}
+
+static void config_fs_ctx_free(config_fs_ctx_t *ctx)
+{
+	str_free(&ctx->buf);
+	proc_free(&ctx->proc);
+	fs_free(&ctx->fs);
+	config_free(&ctx->tmp);
+	config_free(&ctx->config);
+	registry_free(&ctx->registry);
+	mods_free();
+	config_schema_free(&ctx->schema);
+}
+
+static int write_ext(fs_t *fs, strv_t cfg, strv_t entry)
+{
+	void *f;
+	if (fs_open(fs, cfg, "w", &f)) {
+		return 1;
+	}
+	int ret = fs_writes(fs, f, STRV("ext:\n\"")) || fs_writes(fs, f, entry) || fs_writes(fs, f, STRV("\"\n\n"));
+	return fs_close(fs, f) || ret;
+}
+
+static int load_config(config_fs_ctx_t *ctx, strv_t project, strv_t dir, strv_t name, int develop, alloc_t alloc)
+{
+	return config_fs(&ctx->config,
+			 &ctx->tmp,
+			 &ctx->schema,
+			 &ctx->registry,
+			 &ctx->fs,
+			 &ctx->proc,
+			 project,
+			 dir,
+			 name,
+			 develop,
+			 &ctx->buf,
+			 alloc,
+			 DST_NONE());
+}
+
 static void config_fs_ext_clone_cmd(strv_t uri, int develop, str_t *cmd)
 {
-	config_schema_t schema = {0};
-	config_schema_init(&schema, 16, ALLOC_STD);
-	mod_base_init(0, &schema, ALLOC_STD);
-	mods_init(&schema);
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	write_ext(&ctx.fs, STRV("build.cfg"), uri);
+	load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), develop, ALLOC_STD);
+	str_cat(cmd, STRVS(ctx.proc.buf));
+	config_fs_ctx_free(&ctx);
+}
 
-	registry_t registry = {0};
-	registry_init(&registry, 1, ALLOC_STD);
+TEST(config_fs_local_nested)
+{
+	START;
 
-	config_t config = {0};
-	config_init(&config, 1, ALLOC_STD);
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("app/vendor/math/src")), 0);
+	EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("app/pkgs/tool")), 0);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV("app/pkgs/tool/build.cfg"), STRV("../.././vendor//math/")), 0);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV("app/vendor/math/build.cfg"), STRV("../..")), 0);
 
-	config_t tmp = {0};
-	config_init(&tmp, 1, ALLOC_STD);
+	EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), 0, ALLOC_STD), 0);
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
+	EXPECT_EQ(strv_eq(registry_get_pkg(&ctx.registry, 0), STRV("math")), 1);
+	char out[512] = {0};
+	config_print(&ctx.config, &ctx.schema, &ctx.registry, DST_BUF(out));
+	EXPECT_STR(out,
+		   "pkgs += math\n"
+		   "math:path ?= vendor" SEP "math\n"
+		   "math:tgts += math\n"
+		   "math:math:type = 2\n"
+		   "math:math:src = src\n"
+		   "math:math:inc = include\n"
+		   "math:math:incs_priv = src\n");
+	EXPECT_EQ(ctx.proc.buf.len, 0);
 
-	fs_t fs = {0};
-	fs_init(&fs, 4, 1, ALLOC_STD);
+	config_fs_ctx_free(&ctx);
+	END;
+}
 
-	void *f;
-	fs_open(&fs, STRV("build.cfg"), "w", &f);
-	fs_writes(&fs, f, STRV("ext:\n\""));
-	fs_writes(&fs, f, uri);
-	fs_writes(&fs, f, STRV("\"\n\n"));
-	fs_close(&fs, f);
+TEST(config_fs_local_absolute)
+{
+	START;
 
-	proc_t proc = {0};
-	proc_init(&proc, 32, 1, ALLOC_STD);
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	EXPECT_EQ(fs_mkdir(&ctx.fs, STRV("app")), 0);
+	EXPECT_EQ(fs_mkdir(&ctx.fs, STRV(SEP "math")), 0);
+	EXPECT_EQ(fs_mkdir(&ctx.fs, STRV(SEP "math" SEP "src")), 0);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV("app/build.cfg"), STRV("/math")), 0);
 
-	char storage[256] = {0};
-	str_t buf	  = STRB(storage, 0);
+	EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), 0, ALLOC_STD), 0);
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
+	EXPECT_EQ(strv_eq(registry_get_pkg(&ctx.registry, 0), STRV("math")), 1);
+	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(fs_isdir(&ctx.fs, STRV("app/tmp/ext")), 0);
 
-	config_fs(&config, &tmp, &schema, &registry, &fs, &proc, STRV_NULL, STRV_NULL, STRV("proj"), develop, &buf, ALLOC_STD, DST_NONE());
-	str_cat(cmd, STRVS(proc.buf));
+	proj_t proj = {0};
+	proj_init(&proj, 1, 1, ALLOC_STD);
+	EXPECT_EQ(proj_cfg(&proj, &ctx.config, &ctx.schema, &ctx.registry), 0);
+	const pkg_t *pkg = proj_find_pkg(&proj, STRV("math"), NULL);
+	EXPECT_NOT_NULL(pkg);
+	if (pkg) {
+		EXPECT_EQ(strv_eq(proj_get_str(&proj, pkg->strs + PKG_STR_PATH), STRV("local" SEP "math")), 1);
+		EXPECT_EQ(strv_eq(proj_get_str(&proj, pkg->strs + PKG_STR_SOURCE_DIR), STRV(SEP "math")), 1);
+	}
+	proj_free(&proj);
 
-	proc_free(&proc);
-	fs_free(&fs);
-	config_free(&tmp);
-	config_free(&config);
-	registry_free(&registry);
-	mods_free();
-	config_schema_free(&schema);
+	config_fs_ctx_free(&ctx);
+	END;
+}
+
+TEST(config_fs_local_missing)
+{
+	START;
+
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	EXPECT_EQ(fs_mkdir(&ctx.fs, STRV(SEP "app")), 0);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV(SEP "app" SEP "build.cfg"), STRV("./missing")), 0);
+	char error[128] = {0};
+	int sink	= log_add_output(DST_BUF(error), LOG_ERROR, 0, 0);
+	EXPECT_EQ(load_config(&ctx, STRV(SEP "app"), STRV_NULL, STRV("app"), 0, ALLOC_STD), 1);
+	EXPECT_EQ(log_remove_callback(sink), 0);
+	EXPECT_STR(error, "local dependency directory not found: '" SEP "app" SEP "missing'\n");
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
+	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(fs_isdir(&ctx.fs, STRV(SEP "app" SEP "tmp")), 0);
+
+	config_fs_ctx_free(&ctx);
+	END;
+}
+
+TEST(config_fs_local_path_too_long)
+{
+	START;
+
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	char name[C_MAX_PATH] = {0};
+	mem_set(name, 'x', sizeof(name));
+	EXPECT_EQ(fs_mkdir(&ctx.fs, STRV("app")), 0);
+	// The first entry exceeds the input limit. The second fits until joined to the project path.
+	strv_t names[] = {STRVN(name, sizeof(name)), STRVN(name, sizeof(name) - 1)};
+	for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+		EXPECT_EQ(write_ext(&ctx.fs, STRV("app/build.cfg"), names[i]), 0);
+		char error[C_MAX_PATH + 64] = {0};
+		char expected[sizeof(error)];
+		snprintf(expected, sizeof(expected), "invalid local dependency path: '%.*s'\n", (int)names[i].len, names[i].data);
+		int sink = log_add_output(DST_BUF(error), LOG_ERROR, 0, 0);
+		EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), 0, ALLOC_STD), 1);
+		EXPECT_EQ(log_remove_callback(sink), 0);
+		EXPECT_STR(error, expected);
+		EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
+		EXPECT_EQ(ctx.proc.buf.len, 0);
+	}
+
+	config_fs_ctx_free(&ctx);
+	END;
+}
+
+static int oom_after_queue_growth(alloc_t *alloc, void **ptr, size_t *old_size, size_t new_size)
+{
+	int ret = alloc_realloc_std(alloc, ptr, old_size, new_size);
+	if (ret == 0) {
+		mem_oom(1);
+	}
+	return ret;
+}
+
+TEST(config_fs_dir_snapshot_oom)
+{
+	START;
+
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	// Enqueuing a long directory grows the string pool before the drivers receive their snapshot.
+	char dir[C_MAX_PATH - 1];
+	mem_set(dir, 'd', sizeof(dir));
+	alloc_t alloc = ALLOC_STD;
+	alloc.realloc = oom_after_queue_growth;
+	int ret	      = load_config(&ctx, STRV_NULL, STRVN(dir, sizeof(dir)), STRVN(dir, sizeof(dir)), 0, alloc);
+	mem_oom(0);
+	EXPECT_EQ(ret, 1);
+	EXPECT_EQ(ctx.config.vals.cnt, 0);
+	EXPECT_EQ(ctx.proc.buf.len, 0);
+
+	config_fs_ctx_free(&ctx);
+	END;
+}
+
+TEST(config_fs_local_project_path_limit)
+{
+	START;
+
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	EXPECT_EQ(fs_mkdir(&ctx.fs, STRV(SEP "checkout")), 0);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV(SEP "checkout" SEP "build.cfg"), STRV(".")), 0);
+
+	char project[C_MAX_PATH];
+	mem_set(project, 'p', sizeof(project));
+	EXPECT_EQ(load_config(&ctx, STRVN(project, sizeof(project)), STRV(SEP "checkout"), STRV("checkout"), 0, ALLOC_STD), 1);
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
+	EXPECT_EQ(ctx.proc.buf.len, 0);
+
+	config_fs_ctx_free(&ctx);
+	END;
 }
 
 TEST(config_fs_empty)
@@ -958,6 +1149,12 @@ STEST(config_fs)
 	RUN(config_fs_empty);
 	RUN(config_sync_plan_helpers);
 	RUN(config_fs_pkgs_queue);
+	RUN(config_fs_local_nested);
+	RUN(config_fs_local_absolute);
+	RUN(config_fs_local_missing);
+	RUN(config_fs_local_path_too_long);
+	RUN(config_fs_dir_snapshot_oom);
+	RUN(config_fs_local_project_path_limit);
 	RUN(config_fs_ext_sync_queue_oom);
 	RUN(config_fs_ext_sync_clone_cmd);
 	RUN(config_fs_ext_sync_develop_clone_cmd);

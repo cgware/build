@@ -3,6 +3,7 @@
 #include "log.h"
 #include "mem.h"
 #include "mod_base.h"
+#include "path.h"
 #include "proj_graph.h"
 #include "test.h"
 
@@ -61,6 +62,29 @@ TESTP(mod_base_apply_val_pkg_path, mod_t *mod, const config_schema_t *schema)
 	config_free(&config);
 	proj_free(&proj);
 
+	END;
+}
+
+TESTP(mod_base_local_pkg_name_too_long, mod_t *mod, const config_schema_t *schema)
+{
+	START;
+
+	proj_t proj = {0};
+	proj_init(&proj, 1, 0, ALLOC_STD);
+	pkg_t *pkg = proj_add_pkg(&proj, NULL);
+	char name[C_MAX_PATH];
+	mem_set(name, 'x', sizeof(name));
+	proj_set_str(&proj, pkg->strs + PKG_STR_NAME, STRVN(name, sizeof(name)));
+
+	config_t config = {0};
+	config_init(&config, 1, ALLOC_STD);
+	config_str(&config, CONFIG_PKG_PATH, 0, 0, CONFIG_ACT_SET, STRV("/external"));
+	EXPECT_EQ(mod->apply_val(mod, schema, &config, arr_get(&config.vals, 0), &proj), 1);
+	EXPECT_EQ(proj_get_str(&proj, pkg->strs + PKG_STR_PATH).len, 0);
+	EXPECT_EQ(proj_get_str(&proj, pkg->strs + PKG_STR_SOURCE_DIR).len, 0);
+
+	config_free(&config);
+	proj_free(&proj);
 	END;
 }
 
@@ -480,6 +504,7 @@ STEST(mod_base)
 	mod_t *mod = mod_base_get();
 	RUNP(mod_base_apply_val, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_path, mod, &schema);
+	RUNP(mod_base_local_pkg_name_too_long, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_dep_pkg, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_dep_tgt, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_dep_not_test, mod, &schema);

@@ -5,6 +5,8 @@
 #include "path.h"
 #include "test.h"
 
+#include <string.h>
+
 TEST(gen_make_null)
 {
 	START;
@@ -805,6 +807,23 @@ TEST(gen_make_proj_lib)
 
 	t_gen_free(&com);
 
+	END;
+}
+
+TEST(gen_make_proj_local_lib)
+{
+	START;
+
+	t_gen_common_t com = {0};
+	EXPECT_EQ(t_gen_proj_local_lib(&com, STRV("M")), 0);
+	str_t out = strz(256);
+	EXPECT_EQ(fs_reads(&com.fs, STRV("build/Makefile"), &out), 0);
+	EXPECT_NOT_NULL(strstr(out.data, "DIR_PKG = $(or $($(PN)_SOURCE_DIR),$(DIR_PROJ)$(PKG_DIR))\n"));
+	EXPECT_EQ(fs_reads(&com.fs, STRV("build/local/math/math.mk"), &out), 0);
+	EXPECT_NOT_NULL(strstr(out.data, "$(PN)_SOURCE_DIR := /external/math/\n"));
+
+	str_free(&out);
+	t_gen_free(&com);
 	END;
 }
 
@@ -2172,6 +2191,7 @@ STEST(gen_make)
 	RUN(gen_make_proj_unknown);
 	RUN(gen_make_proj_exe);
 	RUN(gen_make_proj_lib);
+	RUN(gen_make_proj_local_lib);
 	RUN(gen_make_proj_ext);
 	RUN(gen_make_proj_test);
 	RUN(gen_make_pkg);

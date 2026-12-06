@@ -13,11 +13,6 @@ typedef struct mod_cfg_priv_s {
 	cfg_t cfg;
 } mod_cfg_priv_t;
 
-typedef struct mod_cfg_ext_s {
-	strv_t uri;
-	strv_t name;
-} mod_cfg_ext_t;
-
 typedef struct mod_cfg_parsed_s {
 	const cfg_t *cfg;
 	cfg_var_t root;
@@ -109,20 +104,14 @@ static int discover_cfg_exts(const cfg_t *cfg, cfg_var_t root, arr_t *exts)
 				continue;
 			}
 
-			strv_t file = {0};
-			strv_t name = {0};
-			strv_rsplit(uri, '/', NULL, &file);
-			strv_lsplit(file, '.', &name, NULL);
-
-			mod_cfg_ext_t *cfg_ext = arr_add(exts, NULL);
+			strv_t *cfg_ext = arr_add(exts, NULL);
 			if (cfg_ext == NULL) {
 				log_error("cbuild", "mod_cfg", NULL, "failed to add extern");
 				ret = 1;
 				continue;
 			}
 
-			cfg_ext->uri  = uri;
-			cfg_ext->name = name;
+			*cfg_ext = uri;
 		}
 	}
 
@@ -321,7 +310,7 @@ static int mod_cfg_parse(mod_t *mod, fs_t *fs, strv_t path, str_t *buf, dst_t ds
 	parsed->root	 = -1;
 	parsed->vars_cnt = priv->cfg.vars.cnt;
 	parsed->strs_cnt = priv->cfg.strs.used;
-	arr_init(&parsed->exts, 1, sizeof(mod_cfg_ext_t), ALLOC_STD);
+	arr_init(&parsed->exts, 1, sizeof(strv_t), ALLOC_STD);
 
 	fs_reads(fs, path, buf);
 	int ret = cfg_prs_parse(&priv->prs, STRVS(*buf), &priv->cfg, &parsed->root, dst);
@@ -358,10 +347,10 @@ static int config_cfg_parsed(mod_t *mod, config_t *config, config_t *tmp, const 
 	config_get_state(tmp, &state);
 
 	uint i = 0;
-	const mod_cfg_ext_t *ext;
+	const strv_t *ext;
 	arr_foreach(&parsed->exts, i, ext)
 	{
-		ret |= config_sync_plan_add_ext(plan, ext->uri, ext->name);
+		ret |= config_sync_plan_add_source(plan, cur_path, *ext);
 	}
 
 	if (!has_pkg) {

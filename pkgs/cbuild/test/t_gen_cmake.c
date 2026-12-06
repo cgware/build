@@ -4,6 +4,8 @@
 #include "path.h"
 #include "test.h"
 
+#include <string.h>
+
 #define EXPECTED_PRE_LINK                                                                                                                  \
 	"add_custom_command(TARGET ${PN}_${TN} PRE_LINK\n"                                                                                 \
 	"\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\" VERBATIM)\n"
@@ -897,6 +899,23 @@ TEST(gen_cmake_proj_lib)
 
 	t_gen_free(&com);
 
+	END;
+}
+
+TEST(gen_cmake_proj_local_lib)
+{
+	START;
+
+	t_gen_common_t com = {0};
+	EXPECT_EQ(t_gen_proj_local_lib(&com, STRV("C")), 0);
+	str_t out = strz(256);
+	EXPECT_EQ(fs_reads(&com.fs, STRV("build/CMakeLists.txt"), &out), 0);
+	EXPECT_NOT_NULL(strstr(out.data, "include(local/math/pkg.cmake)\n"));
+	EXPECT_EQ(fs_reads(&com.fs, STRV("build/local/math/pkg.cmake"), &out), 0);
+	EXPECT_NOT_NULL(strstr(out.data, "set(DIR_PKG \"/external/math/\")\n"));
+
+	str_free(&out);
+	t_gen_free(&com);
 	END;
 }
 
@@ -3607,6 +3626,7 @@ STEST(gen_cmake)
 	RUN(gen_cmake_proj_unknown);
 	RUN(gen_cmake_proj_exe);
 	RUN(gen_cmake_proj_lib);
+	RUN(gen_cmake_proj_local_lib);
 	RUN(gen_cmake_proj_ext);
 	RUN(gen_cmake_proj_test);
 	RUN(gen_cmake_pkg);

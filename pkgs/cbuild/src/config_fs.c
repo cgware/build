@@ -1,5 +1,6 @@
 #include "config_fs.h"
 
+#include "cfs.h"
 #include "log.h"
 #include "mod.h"
 #include "path.h"
@@ -66,29 +67,59 @@ int config_sync_plan_add_ext(config_sync_plan_t *plan, strv_t uri, strv_t name)
 	return config_sync_plan_add(plan, CONFIG_SYNC_KIND_EXT, uri, STRV_NULL, name);
 }
 
-int config_sync_plan_add_dir(config_sync_plan_t *plan, strv_t path, strv_t name)
+int config_sync_plan_add_source(config_sync_plan_t *plan, strv_t parent, strv_t source)
 {
+	// A colon before the first slash denotes a URI scheme or an SCP-style host.
+	for (size_t i = 0; i < source.len; i++) {
+		if (source.data[i] == '/' || source.data[i] == '\\') {
+			break;
+		}
+		if (source.data[i] == ':' && !cfs_path_root_len(source)) {
+			strv_t file, name;
+			strv_t remote = STRVN(source.data + i + 1, source.len - i - 1);
+			strv_rsplit(remote, '/', NULL, &file);
+			strv_lsplit(file, '.', &name, NULL);
+			return config_sync_plan_add_ext(plan, source, name);
+		}
+	}
+	return config_sync_plan_add(plan, CONFIG_SYNC_KIND_LOCAL, source, parent, STRV_NULL);
+}
+
+static strv_t dir_key(strv_t path)
+{
+	while (path.len && (path.data[path.len - 1] == '/' || path.data[path.len - 1] == '\\')) {
+		path.len--;
+	}
+	return path;
+}
+
+static int config_sync_plan_has_dir(const config_sync_plan_t *plan, strv_t path)
+{
+	path   = dir_key(path);
 	uint i = 0;
 	const config_sync_item_t *item;
 	arr_foreach(&plan->items, i, item)
 	{
-		if (item->kind == CONFIG_SYNC_KIND_DIR && item->path != (uint)-1 && strv_eq(strbuf_get(&plan->strs, item->path), path)) {
-			return 0;
+		if (item->kind == CONFIG_SYNC_KIND_DIR && item->path != (uint)-1 &&
+		    strv_eq(dir_key(strbuf_get(&plan->strs, item->path)), path)) {
+			return 1;
 		}
 	}
+	return 0;
+}
 
+int config_sync_plan_add_dir(config_sync_plan_t *plan, strv_t path, strv_t name)
+{
+	if (config_sync_plan_has_dir(plan, path)) {
+		return 0;
+	}
 	return config_sync_plan_add(plan, CONFIG_SYNC_KIND_DIR, STRV_NULL, path, name);
 }
 
 static int config_sync_plan_add_dir_ref(config_sync_plan_t *plan, strv_t path, uint name)
 {
-	uint i = 0;
-	const config_sync_item_t *item;
-	arr_foreach(&plan->items, i, item)
-	{
-		if (item->kind == CONFIG_SYNC_KIND_DIR && item->path != (uint)-1 && strv_eq(strbuf_get(&plan->strs, item->path), path)) {
-			return 0;
-		}
+	if (config_sync_plan_has_dir(plan, path)) {
+		return 0;
 	}
 
 	uint path_id = -1;
@@ -173,6 +204,44 @@ static void config_sync_plan_add_clone_uri(str_t *buf, strv_t uri, int develop)
 	str_cat(buf, uri);
 }
 
+static int config_sync_plan_sync_local(config_sync_plan_t *queue, fs_t *fs, strv_t proj_path, strv_t parent, strv_t entry)
+{
+	path_t project = {0};
+	if (fs_resolve(fs, STRV_NULL, proj_path, &project)) {
+		return 1;
+	}
+
+	path_t dir;
+	if (!entry.len || fs_resolve(fs, STRVS(project), parent, &dir) || fs_resolve(fs, STRVS(dir), entry, &dir)) {
+		log_error("cbuild.config", "invalid local dependency path: '%.*s'", (int)entry.len, entry.data);
+		return 1;
+	}
+	strv_t path = STRVS(dir);
+	if (strv_eq(path, STRVS(project))) {
+		return 0;
+	}
+	if (path.len > project.len && !strv_cmpn(path, STRVS(project), project.len)) {
+		size_t offset = project.len;
+		if (project.data[offset - 1] == SEP[0] || path.data[offset] == SEP[0]) {
+			offset += path.data[offset] == SEP[0];
+			path = STRVN(path.data + offset, path.len - offset);
+		}
+	}
+
+	path_t location = {0};
+	if (!cfs_path_root_len(path)) {
+		path_init(&location, proj_path);
+	}
+	if (location.len + path.len + 2 > sizeof(location.data) || !path_push(&location, path) || !fs_isdir(fs, STRVS(location))) {
+		log_error("cbuild.config", "local dependency directory not found: '%.*s'", (int)dir.len, dir.data);
+		return 1;
+	}
+
+	strv_t name;
+	pathv_rsplit(STRVS(dir), NULL, &name);
+	return config_sync_plan_add_dir(queue, path, name);
+}
+
 static int config_sync_plan_sync_ext(config_sync_plan_t *queue, const config_sync_item_t *item, fs_t *fs, proc_t *proc, strv_t proj_path,
 				     int develop, str_t *buf)
 {
@@ -239,8 +308,21 @@ int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, re
 		strv_t work_name	       = config_sync_plan_get_str(&queue, work->name);
 
 		switch (work->kind) {
-		case CONFIG_SYNC_KIND_DIR:
+		case CONFIG_SYNC_KIND_DIR: {
 			log_info("cbuild", "config", NULL, "loading directory: '%.*s'", work_path.len, work_path.data);
+
+			// Drivers can grow the queue while using the current directory and name.
+			str_t dir = strn(work_path.data, work_path.len, work_path.len + 1);
+			str_t pkg = strn(work_name.data, work_name.len, work_name.len + 1);
+			if ((work_path.data && !dir.data) || (work_name.data && !pkg.data)) {
+				str_free(&pkg);
+				str_free(&dir);
+				ret = 1;
+				break;
+			}
+			work_path   = STRVS(dir);
+			work_name   = STRVS(pkg);
+			strv_t base = cfs_path_root_len(work_path) ? STRV_NULL : proj_path;
 
 			for (driver_t *i = DRIVER_START; i < DRIVER_END; i++) {
 				if (i->type != DRIVER_TYPE_MOD) {
@@ -249,8 +331,14 @@ int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, re
 
 				mod_t *mod = i->data;
 				ret |= mod->config_fs(
-					mod, config, tmp, schema, registry, &queue, fs, proj_path, work_path, work_name, buf, alloc, dst);
+					mod, config, tmp, schema, registry, &queue, fs, base, work_path, work_name, buf, alloc, dst);
 			}
+			str_free(&pkg);
+			str_free(&dir);
+			break;
+		}
+		case CONFIG_SYNC_KIND_LOCAL:
+			ret |= config_sync_plan_sync_local(&queue, fs, proj_path, work_path, config_sync_plan_get_str(&queue, work->uri));
 			break;
 		case CONFIG_SYNC_KIND_EXT:
 			ret |= config_sync_plan_sync_ext(&queue, work, fs, proc, proj_path, develop, buf);

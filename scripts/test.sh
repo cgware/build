@@ -91,6 +91,7 @@ examples() {
 	gen 14_tar_gz "../../tmp/dl/cbase-cef9bd84547f055b91d7dd80ad9b6a769e6c99a8.tar.gz libs/cbase.a bin/exe"
 	gen 15_platform "bin/15_platform"
 	gen 16_example "bin/16_example_example"
+	gen 20_local_extern "lib/base.a bin/20_local_extern"
 }
 
 if [ "$#" -eq 3 ]; then

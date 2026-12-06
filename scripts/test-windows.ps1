@@ -41,6 +41,7 @@ $cases = [ordered]@{
     '16_example' = 'bin/16_example_example.exe'
 #   '17_hello' = 'ext/hello/bin/hello.exe'
 #   '18_hello_deps' = 'ext/hello/bin/hello'
+    '20_local_extern' = 'lib/base.lib', 'bin/20_local_extern.exe'
 }
 
 Set-Location -LiteralPath (Join-Path $PSScriptRoot '..')

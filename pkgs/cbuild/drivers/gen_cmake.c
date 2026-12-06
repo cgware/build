@@ -5,6 +5,8 @@
 #include "proj_graph.h"
 #include "vars.h"
 
+#include <string.h>
+
 static void resolve_var(const vars_t *vars, strv_t var, const strv_t *values, str_t *buf)
 {
 	buf->len = 0;
@@ -803,6 +805,15 @@ static int gen_pkg(const proj_t *proj, const vars_t *vars, fs_t *fs, uint id, st
 	for (int i = 0; i < __VARS_CNT; i++) {
 		strv_t val = vars->vars[i].val;
 		switch (i) {
+		case DIR_PKG:
+			get_path(proj, pkg->strs + PKG_STR_SOURCE_DIR, &tmp);
+			if (tmp.len) {
+				fs_writes(fs, f, STRV("set(DIR_PKG \""));
+				fs_writes(fs, f, STRVS(tmp));
+				fs_writes(fs, f, STRV("\")\n"));
+				continue;
+			}
+			break;
 		case PKG_URI:
 		case PKG_URI_FILE:
 		case PKG_URI_NAME:
@@ -1135,9 +1146,8 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 			path_t dir = {0};
 			get_path(proj, pkg->strs + PKG_STR_PATH, &dir);
 			path_push_s(&dir, STRV("pkg.cmake"), '/');
-			fs_writes(drv->fs, f, STRV("\n\tinclude("));
-			fs_writes(drv->fs, f, STRVS(dir));
-			fs_writes(drv->fs, f, STRV(")\n"));
+			const char *quote = strpbrk(dir.data, " \t") ? "\"" : "";
+			dputf(DST_FS(drv->fs, f), "\n\tinclude(%s%s%s)\n", quote, dir.data, quote);
 
 			ret |= gen_pkg(proj, &vars, drv->fs, i, build_dir, alloc);
 		}

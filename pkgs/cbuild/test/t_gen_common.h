@@ -16,6 +16,7 @@ int t_gen_proj_name(t_gen_common_t *com, strv_t p);
 int t_gen_proj_unknown(t_gen_common_t *com, strv_t p);
 int t_gen_proj_exe(t_gen_common_t *com, strv_t p);
 int t_gen_proj_lib(t_gen_common_t *com, strv_t p);
+int t_gen_proj_local_lib(t_gen_common_t *com, strv_t p);
 int t_gen_proj_ext(t_gen_common_t *com, strv_t p);
 int t_gen_proj_test(t_gen_common_t *com, strv_t p);
 int t_gen_pkg(t_gen_common_t *com, strv_t p);
