@@ -11,8 +11,6 @@
 #include "proj_cfg.h"
 #include "proj_gen.h"
 
-#include <string.h>
-
 static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t build_rel, int develop, str_t *buf, dst_t report)
 {
 	int ret = 0;
@@ -123,17 +121,19 @@ static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t
 	return ret;
 }
 
-static char *next_word(char **cursor)
+static char *next_word(str_t *str, size_t *off)
 {
-	char *word = *cursor + strspn(*cursor, " \t");
-	if (!*word) {
+	strv_t spaces = STRV(" \t");
+	*off += strv_span(strv_skip(STRVS(*str), *off), spaces);
+	if (*off == str->len) {
 		return NULL;
 	}
-	char *end = word + strcspn(word, " \t");
-	if (*end) {
-		*end++ = '\0';
+
+	char *word = str->data + *off;
+	*off += strv_cspan(strv_skip(STRVS(*str), *off), spaces);
+	if (*off < str->len) {
+		str->data[(*off)++] = '\0';
 	}
-	*cursor = end;
 	return word;
 }
 
@@ -150,24 +150,28 @@ static int run_targets(build_log_t *log, const char *const options[], size_t cou
 				ret |= arr_addv(&argv, &options[i], NULL);
 			}
 		}
-		char *cursor = names.data;
+
+		size_t off = 0;
 		const char *word;
-		while ((word = next_word(&cursor))) {
-			if (visual_studio && strcmp(word, "all") == 0) {
+		while ((word = next_word(&names, &off))) {
+			if (visual_studio && strv_eq(strv_cstr(word), STRV("all"))) {
 				word = "all_build";
-			} else if (command == BUILD_COMPILE_CMAKE && strcmp(word, "test") == 0) {
+			} else if (command == BUILD_COMPILE_CMAKE && strv_eq(strv_cstr(word), STRV("test"))) {
 				word = "cbuild-run-tests";
 			}
 			ret |= arr_addv(&argv, &word, NULL);
 		}
+
 		const char *end = NULL;
 		ret |= arr_addv(&argv, &end, NULL);
 		if (!ret) {
 			ret = build_log_command(log, argv.data, command);
 		}
 	}
+
 	arr_free(&argv);
 	str_free(&names);
+
 	return ret;
 }
 
@@ -199,8 +203,9 @@ static int compile_cmake(build_log_t *log, const char *build_path, strv_t target
 	if (!configs.data) {
 		return 1;
 	}
-	char *cursor	   = configs.data;
-	const char *config = next_word(&cursor);
+
+	size_t off	   = 0;
+	const char *config = next_word(&configs, &off);
 	int ret;
 	do {
 		int use_config	      = visual_studio && config;
@@ -215,8 +220,10 @@ static int compile_cmake(build_log_t *log, const char *build_path, strv_t target
 					 use_config ? config : NULL,
 					 targets.len ? "--target" : NULL};
 		ret = run_targets(log, options, sizeof(options) / sizeof(options[0]), targets, visual_studio, BUILD_COMPILE_CMAKE);
-	} while (!ret && visual_studio && (config = next_word(&cursor)));
+	} while (!ret && visual_studio && (config = next_word(&configs, &off)));
+
 	str_free(&configs);
+
 	return ret;
 }
 
@@ -241,6 +248,7 @@ static int compile(const char *log_prefix, const gen_driver_t *gen_driver, const
 		if (!ret && !compile_only) {
 			ret = configure_cmake(&log, build_path, genbuild_path, gen_gen.data, &arch_arg, &conf_arg, open);
 		}
+
 		if (!ret) {
 			ret = compile_cmake(&log, genbuild_path, target, conf, strv_eq(gen_gen, STRV("Visual Studio 18 2026")));
 		}
@@ -252,25 +260,27 @@ static int compile(const char *log_prefix, const gen_driver_t *gen_driver, const
 
 static int run_executable(const char *const argv[])
 {
-	const char *shared = cproc_getenv("CBUILD_OUTPUT");
+	strv_t shared = strv_cstr(cproc_getenv("CBUILD_OUTPUT"));
 	char token[CPROC_OUTPUT_TOKEN_SIZE];
-	size_t len = shared ? strlen(shared) : 0;
-	if (!argv[0] || !len || len >= sizeof(token)) {
-		fprintf(stderr, "Missing executable or build output session\n");
+	if (!argv[0] || !shared.len || shared.len >= sizeof(token)) {
+		dputf(DST_FILE(stderr), "Missing executable or build output session\n");
 		return 1;
 	}
-	memcpy(token, shared, len + 1);
+
+	mem_copy(token, sizeof(token), shared.data, shared.len + 1);
 	// The application owns its streams and may redirect its own children.
 	if (cproc_unsetenv("CBUILD_LAUNCHER") || cproc_unsetenv("CBUILD_OUTPUT")) {
-		fprintf(stderr, "Cannot clear the executable launcher environment\n");
+		dputf(DST_FILE(stderr), "Cannot clear the executable launcher environment\n");
 		return 1;
 	}
+
 	int code;
 	cerr_t err = cproc_exec_shared(token, argv, &code);
 	if (err) {
-		fprintf(stderr, "Cannot launch %s with build output streams: %s\n", argv[0], cerr_str(err));
+		dputf(DST_FILE(stderr), "Cannot launch %s with build output streams: %s\n", argv[0], cerr_str(err));
 		return 1;
 	}
+
 	return code;
 }
 
@@ -281,20 +291,23 @@ static int share_output(cproc_output_share_t **share)
 	if (!err) {
 		err = cproc_output_share(share, token, sizeof(token));
 	}
+
 	if (err) {
-		fprintf(stderr, "Cannot share executable output: %s\n", cerr_str(err));
+		dputf(DST_FILE(stderr), "Cannot share executable output: %s\n", cerr_str(err));
 		return 1;
 	}
+
 	if (cproc_setenv("CBUILD_OUTPUT", token, 1) || cproc_setenv("CBUILD_LAUNCHER", executable, 1)) {
-		fprintf(stderr, "Cannot set the executable launcher environment\n");
+		dputf(DST_FILE(stderr), "Cannot set the executable launcher environment\n");
 		return 1;
 	}
+
 	return 0;
 }
 
 int main(int argc, const char **argv)
 {
-	if (argc >= 2 && strcmp(argv[1], "--run") == 0) {
+	if (argc >= 2 && strv_eq(strv_cstr(argv[1]), STRV("--run"))) {
 		return run_executable(argv + 2);
 	}
 

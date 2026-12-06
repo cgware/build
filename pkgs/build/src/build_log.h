@@ -5,11 +5,9 @@
 #include "dst.h"
 #include "platform.h"
 
-#include <stdio.h>
-
 typedef struct build_log_s {
 	char path[C_MAX_PATH + CTIME_BUF_SIZE + 1];
-	FILE *file;
+	void *file;
 } build_log_t;
 
 typedef enum build_command_e {

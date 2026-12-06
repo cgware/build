@@ -5,8 +5,6 @@
 #include "proj_graph.h"
 #include "vars.h"
 
-#include <string.h>
-
 static void resolve_var(const vars_t *vars, strv_t var, const strv_t *values, str_t *buf)
 {
 	buf->len = 0;
@@ -1146,42 +1144,43 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 			path_t dir = {0};
 			get_path(proj, pkg->strs + PKG_STR_PATH, &dir);
 			path_push_s(&dir, STRV("pkg.cmake"), '/');
-			const char *quote = strpbrk(dir.data, " \t") ? "\"" : "";
+			const char *quote = strv_cspan(STRVS(dir), STRV(" \t")) < dir.len ? "\"" : "";
 			dputf(DST_FS(drv->fs, f), "\n\tinclude(%s%s%s)\n", quote, dir.data, quote);
 
 			ret |= gen_pkg(proj, &vars, drv->fs, i, build_dir, alloc);
 		}
 
 		arr_free(&order);
-		fs_writes(drv->fs, f, STRV(
-			"\tif(cbuild_tests)\n"
-			"\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests.cmake\")\n"
-			"\t\tset_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES \"${test_file}\")\n"
-			"\t\tif(is_multi_config)\n"
-			"\t\t\tfile(WRITE \"${test_file}\" [=[\n"
-			"string(TOLOWER \"${CTEST_CONFIGURATION_TYPE}\" config)\n"
-			"set(config_file \"${CMAKE_CURRENT_LIST_DIR}/cbuild_tests-${config}.cmake\")\n"
-			"if(EXISTS \"${config_file}\")\n"
-			"\tinclude(\"${config_file}\")\n"
-			"else()\n"
-			"]=])\n"
-			"\t\t\tforeach(name IN LISTS test_dependencies)\n"
-			"\t\t\t\tfile(APPEND \"${test_file}\" \"  add_test([=[${name}]=] NOT_AVAILABLE)\\n\")\n"
-			"\t\t\tendforeach()\n"
-			"\t\t\tfile(APPEND \"${test_file}\" \"endif()\\n\")\n"
-			"\t\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests-$<LOWER_CASE:$<CONFIG>>.cmake\")\n"
-			"\t\tendif()\n"
-			"\t\tstring(CONCAT test_commands [=[\n"
-			"function(cbuild_add_test name program)\n"
-			"\tif(DEFINED ENV{CBUILD_LAUNCHER})\n"
-			"\t\tadd_test(\"${name}\" \"$ENV{CBUILD_LAUNCHER}\" --run \"${program}\")\n"
-			"\telse()\n"
-			"\t\tadd_test(\"${name}\" \"${program}\")\n"
-			"\tendif()\n"
-			"endfunction()\n"
-			"]=] \"${cbuild_tests}\")\n"
-			"\t\tfile(GENERATE OUTPUT \"${test_file}\" CONTENT \"${test_commands}\")\n"
-			"\tendif()\n"));
+		fs_writes(drv->fs,
+			  f,
+			  STRV("\tif(cbuild_tests)\n"
+			       "\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests.cmake\")\n"
+			       "\t\tset_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES \"${test_file}\")\n"
+			       "\t\tif(is_multi_config)\n"
+			       "\t\t\tfile(WRITE \"${test_file}\" [=[\n"
+			       "string(TOLOWER \"${CTEST_CONFIGURATION_TYPE}\" config)\n"
+			       "set(config_file \"${CMAKE_CURRENT_LIST_DIR}/cbuild_tests-${config}.cmake\")\n"
+			       "if(EXISTS \"${config_file}\")\n"
+			       "\tinclude(\"${config_file}\")\n"
+			       "else()\n"
+			       "]=])\n"
+			       "\t\t\tforeach(name IN LISTS test_dependencies)\n"
+			       "\t\t\t\tfile(APPEND \"${test_file}\" \"  add_test([=[${name}]=] NOT_AVAILABLE)\\n\")\n"
+			       "\t\t\tendforeach()\n"
+			       "\t\t\tfile(APPEND \"${test_file}\" \"endif()\\n\")\n"
+			       "\t\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests-$<LOWER_CASE:$<CONFIG>>.cmake\")\n"
+			       "\t\tendif()\n"
+			       "\t\tstring(CONCAT test_commands [=[\n"
+			       "function(cbuild_add_test name program)\n"
+			       "\tif(DEFINED ENV{CBUILD_LAUNCHER})\n"
+			       "\t\tadd_test(\"${name}\" \"$ENV{CBUILD_LAUNCHER}\" --run \"${program}\")\n"
+			       "\telse()\n"
+			       "\t\tadd_test(\"${name}\" \"${program}\")\n"
+			       "\tendif()\n"
+			       "endfunction()\n"
+			       "]=] \"${cbuild_tests}\")\n"
+			       "\t\tfile(GENERATE OUTPUT \"${test_file}\" CONTENT \"${test_commands}\")\n"
+			       "\tendif()\n"));
 	}
 
 	fs_writes(drv->fs,
@@ -1220,7 +1219,8 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude "
 		       "\\\"*/test/*\\\" --exclude \\\"*/example/*\\\"\\;\n"
 		       "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
-		       "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P ${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
+		       "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P "
+		       "${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
 		       "\t\tfi\n"
 		       "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
 		       "\t)\n"

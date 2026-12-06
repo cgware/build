@@ -4,10 +4,9 @@
 #include "mem.h"
 #include "mod_base.h"
 #include "path.h"
+#include "print.h"
 #include "proj_cfg.h"
 #include "test.h"
-
-#include <stdio.h>
 
 typedef struct fail_alloc_ctx_s {
 	uint fail_at;
@@ -383,7 +382,7 @@ TEST(config_fs_local_path_too_long)
 		EXPECT_EQ(write_ext(&ctx.fs, STRV("app/build.cfg"), names[i]), 0);
 		char error[C_MAX_PATH + 64] = {0};
 		char expected[sizeof(error)];
-		snprintf(expected, sizeof(expected), "invalid local dependency path: '%.*s'\n", (int)names[i].len, names[i].data);
+		c_sprintf(expected, sizeof(expected), 0, "invalid local dependency path: '%.*s'\n", (int)names[i].len, names[i].data);
 		int sink = log_add_output(DST_BUF(error), LOG_ERROR, 0, 0);
 		EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), 0, ALLOC_STD), 1);
 		EXPECT_EQ(log_remove_callback(sink), 0);

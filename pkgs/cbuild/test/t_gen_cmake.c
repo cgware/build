@@ -4,8 +4,6 @@
 #include "path.h"
 #include "test.h"
 
-#include <string.h>
-
 #define EXPECTED_PRE_LINK                                                                                                                  \
 	"add_custom_command(TARGET ${PN}_${TN} PRE_LINK\n"                                                                                 \
 	"\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\" VERBATIM)\n"
@@ -910,9 +908,9 @@ TEST(gen_cmake_proj_local_lib)
 	EXPECT_EQ(t_gen_proj_local_lib(&com, STRV("C")), 0);
 	str_t out = strz(256);
 	EXPECT_EQ(fs_reads(&com.fs, STRV("build/CMakeLists.txt"), &out), 0);
-	EXPECT_NOT_NULL(strstr(out.data, "include(local/math/pkg.cmake)\n"));
+	EXPECT_NOT_NULL(strv_find(STRVS(out), STRV("include(local/math/pkg.cmake)\n")));
 	EXPECT_EQ(fs_reads(&com.fs, STRV("build/local/math/pkg.cmake"), &out), 0);
-	EXPECT_NOT_NULL(strstr(out.data, "set(DIR_PKG \"/external/math/\")\n"));
+	EXPECT_NOT_NULL(strv_find(STRVS(out), STRV("set(DIR_PKG \"/external/math/\")\n")));
 
 	str_free(&out);
 	t_gen_free(&com);
@@ -1538,7 +1536,8 @@ TEST(gen_cmake_pkg_exe_transitive_drv_oom)
 	gen_driver_t drv  = t_gen_driver(STRV("C"));
 	drv.fs		  = &com.fs;
 	fail_after_t fail = {.fail = 6};
-	drv.alloc	  = (alloc_t){
+
+	drv.alloc = (alloc_t){
 		.alloc	 = fail_after_alloc,
 		.realloc = alloc_realloc_std,
 		.free	 = alloc_free_std,
