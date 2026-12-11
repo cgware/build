@@ -1,4 +1,3 @@
-#include "log.h"
 #include "mem.h"
 #include "test.h"
 
@@ -57,17 +56,23 @@ int main(int argc, char **argv)
 {
 	c_print_init();
 
-	t_init(argc, argv);
+	t_runner_t runner;
+	t_runner_config_t config = {.dst = DST_STD(), .wdst = WDST_STD()};
+	int status		 = t_runner_init(&runner, config, argc, argv);
+	if (status != 0) {
+		return status < 0;
+	}
 
-	t_run(test_cbuild, 1);
+	t_run(&runner, test_cbuild, 1);
 
-	int ret = t_finish();
+	int ret = t_finish(&runner);
 
-	mem_print(DST_STD());
+	mem_print_stats(&runner.mem_stats, DST_STD());
 
-	if (mem_check()) {
+	if (mem_check_stats(&runner.mem_stats)) {
 		ret = 1;
 	}
 
+	t_runner_free(&runner);
 	return ret;
 }
