@@ -1,0 +1,46 @@
+name: sanitizers
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sanitize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, undefined]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap and generate Makefiles
+        run: |
+          cmake -S . -B bootstrap -DCMAKE_BUILD_TYPE=Release
+          cmake --build bootstrap --parallel 2
+          ./scripts/build.sh -S -g M
+
+      - name: Build instrumented CLI and test suites
+        id: build
+        run: |
+          make -C tmp/build -j2 CONFIGS=Sanitize \
+            CFLAGS_Sanitize="-O1 -g -fno-omit-frame-pointer -fsanitize=${{ matrix.sanitizer }}" \
+            LDFLAGS_Sanitize="-fsanitize=${{ matrix.sanitizer }}" all
+
+      - name: Run project and dependency tests
+        run: make -C tmp/build --keep-going CONFIGS=Sanitize test
+
+      - name: Exercise the instrumented CLI
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./bin/host-Sanitize/bin/build -p examples/20_local_extern -g M -O 0
