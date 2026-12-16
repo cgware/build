@@ -193,7 +193,7 @@ static int s_mod_base_init(mod_t *mod, uint cap, config_schema_t *config_schema,
 	(void)cap;
 	(void)alloc;
 
-	mod->ops = config_schema->ops.cnt;
+	uint first = config_schema->ops.cnt;
 
 	config_schema_op_desc_t ops[] = {
 		{.name = STRV("pkgs"), .scope = CONFIG_SCOPE_GLOBAL, .type = CONFIG_TYPE_STR_LIST, .priv = mod},
@@ -208,7 +208,11 @@ static int s_mod_base_init(mod_t *mod, uint cap, config_schema_t *config_schema,
 
 	};
 
-	config_schema_add_ops(config_schema, ops, sizeof(ops));
+	if (config_schema_add_ops(config_schema, ops, sizeof(ops))) {
+		return 1;
+	}
+
+	mod->ops = first;
 
 	return 0;
 }

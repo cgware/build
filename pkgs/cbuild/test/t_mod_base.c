@@ -7,6 +7,28 @@
 #include "proj_graph.h"
 #include "test.h"
 
+TEST(mod_base_init_oom)
+{
+	START;
+
+	config_schema_t schema = {0};
+	EXPECT_PTR(config_schema_init(&schema, 2, ALLOC_STD), &schema);
+	config_schema_op_desc_t op = {.name = STRV("existing")};
+	EXPECT_EQ(config_schema_add_ops(&schema, &op, sizeof(op)), 0);
+	size_t used = schema.strs.used;
+
+	mem_oom(1);
+	EXPECT_EQ(mod_base_init(0, &schema, ALLOC_STD), 1);
+	mem_oom(0);
+	EXPECT_EQ(schema.ops.cnt, 1);
+	EXPECT_EQ(schema.strs.used, used);
+	EXPECT_EQ(mod_base_init(0, &schema, ALLOC_STD), 0);
+	EXPECT_EQ(mod_base_get()->ops, 1);
+	config_schema_free(&schema);
+
+	END;
+}
+
 TESTP(mod_base_apply_val, mod_t *mod, const config_schema_t *schema)
 {
 	START;
@@ -497,6 +519,8 @@ TESTP(mod_base_apply_val_tgt_dep_tgt_not_found, mod_t *mod, const config_schema_
 STEST(mod_base)
 {
 	SSTART;
+
+	RUN(mod_base_init_oom);
 
 	config_schema_t schema = {0};
 	config_schema_init(&schema, 8, ALLOC_STD);

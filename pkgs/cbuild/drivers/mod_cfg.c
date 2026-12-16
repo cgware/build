@@ -3,12 +3,12 @@
 #include "config_fs.h"
 #include "file/cfg_prs.h"
 #include "log.h"
-#include "mem.h"
 #include "mod_base.h"
 #include "path.h"
 #include "proj_utils.h"
 
 typedef struct mod_cfg_priv_s {
+	alloc_t alloc;
 	cfg_prs_t prs;
 	cfg_t cfg;
 } mod_cfg_priv_t;
@@ -295,7 +295,7 @@ static int parse_cfg_com(mod_t *mod, config_t *config, registry_t *registry, uin
 	return ret;
 }
 
-static int mod_cfg_parse(mod_t *mod, fs_t *fs, strv_t path, str_t *buf, dst_t dst, mod_cfg_parsed_t *parsed)
+static int mod_cfg_parse(mod_t *mod, fs_t *fs, strv_t path, str_t *buf, alloc_t alloc, dst_t dst, mod_cfg_parsed_t *parsed)
 {
 	if (mod == NULL || fs == NULL || buf == NULL || parsed == NULL) {
 		return 1;
@@ -310,7 +310,9 @@ static int mod_cfg_parse(mod_t *mod, fs_t *fs, strv_t path, str_t *buf, dst_t ds
 	parsed->root	 = -1;
 	parsed->vars_cnt = priv->cfg.vars.cnt;
 	parsed->strs_cnt = priv->cfg.strs.used;
-	arr_init(&parsed->exts, 1, sizeof(strv_t), ALLOC_STD);
+	if (arr_init(&parsed->exts, 1, sizeof(strv_t), alloc) == NULL) {
+		return 1;
+	}
 
 	fs_reads(fs, path, buf);
 	int ret = cfg_prs_parse(&priv->prs, STRVS(*buf), &priv->cfg, &parsed->root, dst);
@@ -376,8 +378,6 @@ static int mod_cfg_config_fs(mod_t *mod, config_t *config, config_t *tmp, const 
 			     config_sync_plan_t *plan, fs_t *fs, strv_t proj_path, strv_t cur_path, strv_t name, str_t *buf, alloc_t alloc,
 			     dst_t dst)
 {
-	(void)alloc;
-
 	int ret = 0;
 
 	path_t path = {0};
@@ -387,8 +387,8 @@ static int mod_cfg_config_fs(mod_t *mod, config_t *config, config_t *tmp, const 
 
 	if (fs_isfile(fs, STRVS(path))) {
 		mod_cfg_parsed_t parsed = {0};
-		ret |= mod_cfg_parse(mod, fs, STRVS(path), buf, dst, &parsed);
-		ret |= config_cfg_parsed(mod, config, tmp, schema, registry, plan, &parsed, cur_path, name);
+		ret = mod_cfg_parse(mod, fs, STRVS(path), buf, alloc, dst, &parsed) ||
+		      config_cfg_parsed(mod, config, tmp, schema, registry, plan, &parsed, cur_path, name);
 		mod_cfg_parse_reset(mod, &parsed);
 	}
 
@@ -511,14 +511,28 @@ static int mod_cfg_proj_cfg(mod_t *mod, proj_t *proj)
 	return 0;
 }
 
+static int mod_cfg_free(mod_t *mod)
+{
+	mod_cfg_priv_t *priv = mod->priv;
+	if (priv) {
+		cfg_free(&priv->cfg);
+		cfg_prs_free(&priv->prs);
+		alloc_free(&priv->alloc, priv, sizeof(*priv));
+		mod->priv = NULL;
+	}
+	return 0;
+}
+
 static int mod_cfg_init(mod_t *mod, uint cap, config_schema_t *config_schema, alloc_t alloc)
 {
-	mod_cfg_priv_t *priv = mod->priv = mem_alloc(sizeof(mod_cfg_priv_t));
-	cfg_prs_init(&priv->prs, alloc);
-	cfg_init(&priv->cfg, cap * 4, cap * 4, alloc);
+	mod_cfg_priv_t *priv = alloc_alloc(&alloc, sizeof(*priv));
+	if (priv == NULL) {
+		return 1;
+	}
+	*priv	  = (mod_cfg_priv_t){.alloc = alloc};
+	mod->priv = priv;
 
-	mod->ops = config_schema->ops.cnt;
-
+	uint first = config_schema->ops.cnt;
 	config_schema_op_desc_t ops[] = {
 		{.name = STRV("uri"), .scope = CONFIG_SCOPE_PKG, .type = CONFIG_TYPE_STR, .priv = mod},
 		{.name = STRV("inc"), .scope = CONFIG_SCOPE_PKG, .type = CONFIG_TYPE_STR, .priv = mod},
@@ -532,17 +546,12 @@ static int mod_cfg_init(mod_t *mod, uint cap, config_schema_t *config_schema, al
 
 	};
 
-	config_schema_add_ops(config_schema, ops, sizeof(ops));
-
-	return 0;
-}
-
-static int mod_cfg_free(mod_t *mod)
-{
-	mod_cfg_priv_t *priv = mod->priv;
-	cfg_free(&priv->cfg);
-	cfg_prs_free(&priv->prs);
-	mem_free(priv, sizeof(mod_cfg_priv_t));
+	if (cfg_prs_init(&priv->prs, alloc) == NULL || cfg_init(&priv->cfg, cap * 4, cap * 4, alloc) == NULL ||
+	    config_schema_add_ops(config_schema, ops, sizeof(ops))) {
+		mod_cfg_free(mod);
+		return 1;
+	}
+	mod->ops = first;
 	return 0;
 }
 

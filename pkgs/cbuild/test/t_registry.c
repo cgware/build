@@ -3,6 +3,39 @@
 #include "log.h"
 #include "mem.h"
 #include "test.h"
+#include "test_alloc.h"
+
+TEST(registry_init_allocation_failure)
+{
+	START;
+
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(2048)];
+	test_alloc_t pool;
+	alloc_t alloc       = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	registry_t registry = {0};
+
+	EXPECT_PTR(registry_init(&registry, 1, alloc), &registry);
+	size_t calls = pool.calls;
+	EXPECT(calls > 0);
+	registry_free(&registry);
+	EXPECT(test_alloc_clean(&pool));
+
+	for (size_t i = 1; i <= calls; i++) {
+		pool.fail_at = pool.calls + i;
+		EXPECT_NULL(registry_init(&registry, 1, alloc));
+		EXPECT_NULL(registry.pkgs.data);
+		EXPECT_NULL(registry.tgts.data);
+		EXPECT_NULL(registry.strs.data);
+		EXPECT(test_alloc_clean(&pool));
+
+		pool.fail_at = 0;
+		EXPECT_PTR(registry_init(&registry, 1, alloc), &registry);
+		registry_free(&registry);
+		EXPECT(test_alloc_clean(&pool));
+	}
+
+	END;
+}
 
 TEST(registry_init_free)
 {
@@ -170,6 +203,7 @@ STEST(registry)
 {
 	SSTART;
 
+	RUN(registry_init_allocation_failure);
 	RUN(registry_init_free);
 	RUN(registry_add_pkg);
 	RUN(registry_get_pkg);

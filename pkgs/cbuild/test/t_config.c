@@ -3,6 +3,39 @@
 #include "log.h"
 #include "mem.h"
 #include "test.h"
+#include "test_alloc.h"
+
+TEST(config_init_allocation_failure)
+{
+	START;
+
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(2048)];
+	test_alloc_t pool;
+	alloc_t alloc   = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	config_t config = {0};
+
+	EXPECT_PTR(config_init(&config, 1, alloc), &config);
+	size_t calls = pool.calls;
+	EXPECT(calls > 0);
+	config_free(&config);
+	EXPECT(test_alloc_clean(&pool));
+
+	for (size_t i = 1; i <= calls; i++) {
+		pool.fail_at = pool.calls + i;
+		EXPECT_NULL(config_init(&config, 1, alloc));
+		EXPECT_NULL(config.vals.data);
+		EXPECT_NULL(config.lists.data);
+		EXPECT_NULL(config.strs.data);
+		EXPECT(test_alloc_clean(&pool));
+
+		pool.fail_at = 0;
+		EXPECT_PTR(config_init(&config, 1, alloc), &config);
+		config_free(&config);
+		EXPECT(test_alloc_clean(&pool));
+	}
+
+	END;
+}
 
 TEST(config_init_free)
 {
@@ -844,6 +877,7 @@ STEST(config)
 {
 	SSTART;
 
+	RUN(config_init_allocation_failure);
 	RUN(config_init_free);
 	RUN(config_state);
 	RUN(config_int);

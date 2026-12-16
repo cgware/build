@@ -30,7 +30,10 @@ static int mod_pkgs_config_fs(mod_t *mod, config_t *config, config_t *tmp, const
 
 	if (fs_isdir(fs, STRVS(path))) {
 		strbuf_t pkgs = {0};
-		strbuf_init(&pkgs, 8, 16, alloc);
+		if (strbuf_init(&pkgs, 8, 16, alloc) == NULL) {
+			strbuf_free(&pkgs);
+			return 1;
+		}
 
 		fs_lsdir(fs, STRVS(path), &pkgs);
 

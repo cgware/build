@@ -13,8 +13,10 @@ registry_t *registry_init(registry_t *registry, uint cap, alloc_t alloc)
 		return NULL;
 	}
 
+	*registry = (registry_t){0};
 	if (arr_init(&registry->pkgs, cap, sizeof(size_t), alloc) == NULL ||
 	    arr_init(&registry->tgts, cap, sizeof(reg_tgt_t), alloc) == NULL || strvbuf_init(&registry->strs, cap * 2, 16, alloc) == NULL) {
+		registry_free(registry);
 		return NULL;
 	}
 

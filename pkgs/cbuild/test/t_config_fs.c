@@ -7,32 +7,12 @@
 #include "print.h"
 #include "proj_cfg.h"
 #include "test.h"
+#include "test_alloc.h"
 
 typedef struct fail_alloc_ctx_s {
 	uint fail_at;
 	uint cnt;
 } fail_alloc_ctx_t;
-
-static void *fail_alloc_alloc(alloc_t *alloc, size_t size)
-{
-	fail_alloc_ctx_t *ctx = alloc->priv;
-
-	if (ctx && ctx->fail_at && ++ctx->cnt == ctx->fail_at) {
-		return NULL;
-	}
-
-	return alloc_alloc_std(alloc, size);
-}
-
-static int fail_alloc_realloc(alloc_t *alloc, void **ptr, size_t *old_size, size_t new_size)
-{
-	return alloc_realloc_std(alloc, ptr, old_size, new_size);
-}
-
-static void fail_alloc_free(alloc_t *alloc, void *ptr, size_t size)
-{
-	alloc_free_std(alloc, ptr, size);
-}
 
 static void *fail_realloc_alloc(alloc_t *alloc, size_t size)
 {
@@ -472,6 +452,61 @@ TEST(config_fs_empty)
 	END;
 }
 
+TEST(config_fs_queue_init_failure)
+{
+	START;
+
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(2048)];
+	test_alloc_t pool;
+	alloc_t alloc = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	pool.fail_at  = 1;
+	EXPECT_EQ(load_config(&ctx, STRV_NULL, STRV_NULL, STRV("root"), 0, alloc), 1);
+	EXPECT(test_alloc_clean(&pool));
+
+	char dir[512];
+	mem_set(dir, 'd', sizeof(dir));
+	pool.max_size = sizeof(dir) - 1;
+	EXPECT_EQ(load_config(&ctx, STRV_NULL, STRVN(dir, sizeof(dir)), STRV("root"), 0, alloc), 1);
+	EXPECT(test_alloc_clean(&pool));
+	config_fs_ctx_free(&ctx);
+
+	END;
+}
+
+TEST(config_sync_plan_init_allocation_failure)
+{
+	START;
+
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(2048)];
+	test_alloc_t pool;
+	alloc_t alloc           = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	config_sync_plan_t plan = {0};
+
+	EXPECT_PTR(config_sync_plan_init(&plan, 1, alloc), &plan);
+	size_t calls = pool.calls;
+	EXPECT(calls > 0);
+	config_sync_plan_free(&plan);
+	EXPECT(test_alloc_clean(&pool));
+
+	for (size_t i = 1; i <= calls; i++) {
+		pool.fail_at = pool.calls + i;
+		EXPECT_NULL(config_sync_plan_init(&plan, 1, alloc));
+		EXPECT_NULL(plan.items.data);
+		EXPECT_NULL(plan.strs.buf.data);
+		EXPECT_NULL(plan.strs.off.data);
+		EXPECT(test_alloc_clean(&pool));
+
+		pool.fail_at = 0;
+		EXPECT_PTR(config_sync_plan_init(&plan, 1, alloc), &plan);
+		config_sync_plan_free(&plan);
+		EXPECT(test_alloc_clean(&pool));
+	}
+
+	END;
+}
+
 TEST(config_sync_plan_helpers)
 {
 	START;
@@ -495,14 +530,6 @@ TEST(config_sync_plan_helpers)
 	EXPECT_EQ(config_sync_plan_add_dir(&path_fail, STRV("0123456789abcdef0"), STRV("p1")), 1);
 	mem_oom(0);
 	config_sync_plan_free(&path_fail);
-
-	fail_alloc_ctx_t init_fail_ctx = {.fail_at = 2};
-	alloc_t init_fail_alloc	       = {
-		       .alloc = fail_alloc_alloc, .realloc = fail_alloc_realloc, .free = fail_alloc_free, .priv = &init_fail_ctx};
-	config_sync_plan_t init_fail = {0};
-	log_set_quiet(0, 1);
-	EXPECT_NULL(config_sync_plan_init(&init_fail, 1, init_fail_alloc));
-	log_set_quiet(0, 0);
 
 	config_sync_plan_t uri_fail = {0};
 	EXPECT_PTR(config_sync_plan_init(&uri_fail, 1, ALLOC_STD), &uri_fail);
@@ -1146,6 +1173,8 @@ STEST(config_fs)
 	SSTART;
 
 	RUN(config_fs_empty);
+	RUN(config_fs_queue_init_failure);
+	RUN(config_sync_plan_init_allocation_failure);
 	RUN(config_sync_plan_helpers);
 	RUN(config_fs_pkgs_queue);
 	RUN(config_fs_local_nested);

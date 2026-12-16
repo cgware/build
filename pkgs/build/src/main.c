@@ -13,8 +13,6 @@
 
 static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t build_rel, int develop, str_t *buf, dst_t report)
 {
-	int ret = 0;
-
 	fs_t fs = {0};
 	fs_init(&fs, 0, 0, ALLOC_STD);
 
@@ -42,29 +40,34 @@ static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t
 
 	log_info("cbuild", "config", NULL, "loading project: '%.*s'", proj_abs.len, proj_abs.data);
 
-	registry_t registry = {0};
-	registry_init(&registry, 16, ALLOC_STD);
-
+	int ret		       = 1;
+	registry_t registry    = {0};
 	config_schema_t schema = {0};
-	config_schema_init(&schema, 16, ALLOC_STD);
+	config_t config	       = {0};
+	config_t tmp_config    = {0};
+	proj_t proj	       = {0};
+	driver_t *next	       = DRIVER_START;
 
-	mod_base_init(0, &schema, ALLOC_STD);
+	if (registry_init(&registry, 16, ALLOC_STD) == NULL || config_schema_init(&schema, 16, ALLOC_STD) == NULL ||
+	    mod_base_init(0, &schema, ALLOC_STD)) {
+		goto cleanup;
+	}
 
-	for (driver_t *i = DRIVER_START; i < DRIVER_END; i++) {
-		if (i->type != DRIVER_TYPE_MOD) {
+	for (; next < DRIVER_END; next++) {
+		if (next->type != DRIVER_TYPE_MOD) {
 			continue;
 		}
 
-		mod_t *mod = i->data;
-		if (mod->init) {
-			mod->init(mod, 2, &schema, ALLOC_STD);
+		mod_t *mod = next->data;
+		if (mod->init && mod->init(mod, 2, &schema, ALLOC_STD)) {
+			goto cleanup;
 		}
 	}
 
-	config_t config = {0};
-	config_init(&config, 16, ALLOC_STD);
-	config_t tmp_config = {0};
-	config_init(&tmp_config, 16, ALLOC_STD);
+	if (config_init(&config, 16, ALLOC_STD) == NULL || config_init(&tmp_config, 16, ALLOC_STD) == NULL) {
+		goto cleanup;
+	}
+
 	if (config_fs(&config,
 		      &tmp_config,
 		      &schema,
@@ -78,31 +81,29 @@ static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t
 		      buf,
 		      ALLOC_STD,
 		      DST_STD())) {
-		ret = 1;
+		goto cleanup;
 	}
 
 	log_info("cbuild", "main", NULL, "config:");
 	config_print(&config, &schema, &registry, report);
 
-	proj_t proj = {0};
-	proj_init(&proj, registry.pkgs.cnt, registry.tgts.cnt, ALLOC_STD);
-	proj_set_str(&proj, proj.name, name);
-	if (proj_cfg(&proj, &config, &schema, &registry)) {
-		ret = 1;
+	if (proj_init(&proj, registry.pkgs.cnt, registry.tgts.cnt, ALLOC_STD) == NULL || proj_set_str(&proj, proj.name, name) ||
+	    proj_cfg(&proj, &config, &schema, &registry)) {
+		goto cleanup;
 	}
-
-	config_free(&tmp_config);
-	config_free(&config);
 
 	log_info("cbuild", "main", NULL, "project:");
 	proj_print(&proj, report);
 
 	gen_driver->fs = &fs;
-	if (proj_gen(&proj, gen_driver, STRVS(proj_rel), build_rel)) {
-		ret = 1;
-	}
+	ret	       = proj_gen(&proj, gen_driver, STRVS(proj_rel), build_rel);
 
-	for (driver_t *i = DRIVER_START; i < DRIVER_END; i++) {
+cleanup:
+	proj_free(&proj);
+	config_free(&tmp_config);
+	config_free(&config);
+
+	for (driver_t *i = DRIVER_START; i < next; i++) {
 		if (i->type != DRIVER_TYPE_MOD) {
 			continue;
 		}
@@ -113,7 +114,6 @@ static int build(proc_t *proc, strv_t proj_dir, gen_driver_t *gen_driver, strv_t
 		}
 	}
 
-	proj_free(&proj);
 	config_schema_free(&schema);
 	registry_free(&registry);
 	fs_free(&fs);
@@ -289,7 +289,7 @@ static int share_output(cproc_output_share_t **share)
 	char token[CPROC_OUTPUT_TOKEN_SIZE], executable[32768];
 	cerr_t err = cproc_executable_path(executable, sizeof(executable));
 	if (!err) {
-		err = cproc_output_share(share, token, sizeof(token));
+		err = cproc_output_share(share, token, sizeof(token), ALLOC_STD);
 	}
 
 	if (err) {
@@ -343,7 +343,11 @@ int main(int argc, const char **argv)
 	}
 
 	opt_enum_val_t *gens = mem_alloc(gen_drivers_cnt * sizeof(opt_enum_val_t));
-	gen_drivers_cnt	     = 0;
+	if (gens == NULL) {
+		return 1;
+	}
+
+	gen_drivers_cnt = 0;
 
 	for (driver_t *i = DRIVER_START; i < DRIVER_END; i++) {
 		if (i->type == GEN_DRIVER_TYPE) {
@@ -387,6 +391,7 @@ int main(int argc, const char **argv)
 	};
 
 	if (args_parse(argc, argv, opts, sizeof(opts), DST_STD())) {
+		mem_free(gens, gen_drivers_cnt * sizeof(opt_enum_val_t));
 		return 1;
 	}
 
@@ -402,8 +407,12 @@ int main(int argc, const char **argv)
 
 	gen_driver_t *gen_driver = (gen_driver_t *)gens[gen].priv;
 	gen_driver->alloc	 = ALLOC_STD;
+	mem_free(gens, gen_drivers_cnt * sizeof(opt_enum_val_t));
 
 	str_t buf = strz(1024);
+	if (buf.data == NULL) {
+		return 1;
+	}
 
 	proc_t proc = {0};
 	proc_init(&proc, 0, 0, ALLOC_STD);
@@ -430,8 +439,6 @@ int main(int argc, const char **argv)
 
 	str_free(&buf);
 	proc_free(&proc);
-
-	mem_free(gens, gen_drivers_cnt * sizeof(opt_enum_val_t));
 
 	if (sink >= 0) {
 		log_remove_callback(sink);

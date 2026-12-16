@@ -8,16 +8,16 @@ proj_t *proj_init(proj_t *proj, uint pkgs_cap, uint targets_cap, alloc_t alloc)
 		return NULL;
 	}
 
+	*proj = (proj_t){0};
 	if (strbuf_init(&proj->strs, 2 + __PKG_STR_CNT * pkgs_cap + __TARGET_STR_CNT * targets_cap, 16, alloc) == NULL ||
 	    arr_init(&proj->pkgs, pkgs_cap, sizeof(pkg_t), alloc) == NULL ||
 	    list_init(&proj->targets, targets_cap, sizeof(target_t), alloc) == NULL ||
 	    list_init(&proj->deps, targets_cap, sizeof(list_node_t), alloc) == NULL ||
-	    list_init(&proj->lists, targets_cap, sizeof(uint), alloc) == NULL) {
+	    list_init(&proj->lists, targets_cap, sizeof(uint), alloc) == NULL || strbuf_add(&proj->strs, STRV_NULL, &proj->name) ||
+	    strbuf_add(&proj->strs, STRV_NULL, &proj->outdir)) {
+		proj_free(proj);
 		return NULL;
 	}
-
-	strbuf_add(&proj->strs, STRV_NULL, &proj->name);
-	strbuf_add(&proj->strs, STRV_NULL, &proj->outdir);
 
 	return proj;
 }

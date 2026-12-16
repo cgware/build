@@ -11,9 +11,10 @@ config_sync_plan_t *config_sync_plan_init(config_sync_plan_t *plan, uint cap, al
 		return NULL;
 	}
 
+	*plan = (config_sync_plan_t){0};
 	if (arr_init(&plan->items, cap, sizeof(config_sync_item_t), alloc) == NULL ||
 	    strbuf_init(&plan->strs, cap * 3, 16, alloc) == NULL) {
-		arr_free(&plan->items);
+		config_sync_plan_free(plan);
 		return NULL;
 	}
 
@@ -299,8 +300,13 @@ int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, re
 
 	int ret			 = 0;
 	config_sync_plan_t queue = {0};
-	config_sync_plan_init(&queue, 4, alloc);
-	config_sync_plan_add_dir(&queue, cur_path, name);
+	if (config_sync_plan_init(&queue, 4, alloc) == NULL) {
+		return 1;
+	}
+	if (config_sync_plan_add_dir(&queue, cur_path, name)) {
+		config_sync_plan_free(&queue);
+		return 1;
+	}
 
 	for (uint idx = 0; idx < queue.items.cnt; idx++) {
 		const config_sync_item_t *work = arr_get(&queue.items, idx);

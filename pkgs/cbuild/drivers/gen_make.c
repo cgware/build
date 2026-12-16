@@ -570,7 +570,9 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	alloc_t alloc = drv->alloc;
 
 	make_t make = {0};
-	make_init(&make, 32, 32, 2, 32, alloc);
+	if (make_init(&make, 32, 32, 2, 32, alloc) == NULL) {
+		return 1;
+	}
 
 	make_act_t root, mcurdir, march, mconfig, mopen, act;
 	make_var_ext(&make, STRV("CURDIR"), &mcurdir);
@@ -1398,14 +1400,10 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_empty(&make, &act);
 		make_add_act(&make, root, act);
 
-		str_t buf2 = strz(16);
-
 		arr_t order = {0};
-		arr_init(&order, proj->targets.cnt, sizeof(uint), alloc);
-		ret |= proj_graph_toposort_targets(proj, &order, alloc);
-
-		arr_t deps = {0};
-		arr_init(&deps, 1, sizeof(uint), alloc);
+		arr_t deps  = {0};
+		ret |= arr_init(&order, proj->targets.cnt, sizeof(uint), alloc) == NULL ||
+		       arr_init(&deps, 1, sizeof(uint), alloc) == NULL || proj_graph_toposort_targets(proj, &order, alloc);
 
 		i = 0;
 		const uint *id;
@@ -1437,7 +1435,6 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 		make_empty(&make, &act);
 		make_add_act(&make, root, act);
-		str_free(&buf2);
 	}
 
 	if (types[TARGET_TYPE_TST]) {

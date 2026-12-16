@@ -1,10 +1,10 @@
 #include "mod.h"
 
 #include "log.h"
-#include "mem.h"
 #include "mod_base.h"
 #include "path.h"
 #include "test.h"
+#include "test_alloc.h"
 
 enum {
 	CONFIG_PKG_URI,
@@ -28,7 +28,7 @@ typedef struct mod_cfg_ctx_s {
 	str_t buf;
 } mod_cfg_ctx_t;
 
-static mod_t *mod_cfg_init(config_schema_t *schema)
+static mod_t *mod_cfg_find(void)
 {
 	for (driver_t *i = DRIVER_START; i < DRIVER_END; i++) {
 		if (i->type != DRIVER_TYPE_MOD) {
@@ -40,16 +40,48 @@ static mod_t *mod_cfg_init(config_schema_t *schema)
 			continue;
 		}
 
-		mod->init(mod, 2, schema, ALLOC_STD);
 		return mod;
 	}
 
 	return NULL;
 }
 
-static void mod_cfg_free(mod_t *mod)
+TESTP(mod_cfg_init_allocation_failure, mod_t *mod)
 {
+	START;
+
+	static test_alloc_slot_t slots[TEST_ALLOC_SLOTS(1024 * 1024)];
+	test_alloc_t pool;
+	alloc_t alloc	       = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	config_schema_t schema = {0};
+
+	EXPECT_PTR(config_schema_init(&schema, 1, alloc), &schema);
+	size_t start = pool.calls;
+	EXPECT_EQ(mod->init(mod, 2, &schema, alloc), 0);
+	size_t calls = pool.calls - start;
+	uint count   = schema.ops.cnt;
+	EXPECT(count > 0);
 	mod->free(mod);
+	config_schema_free(&schema);
+	EXPECT(test_alloc_clean(&pool));
+
+	for (size_t i = 1; i <= calls; i++) {
+		EXPECT_PTR(config_schema_init(&schema, 1, alloc), &schema);
+		pool.fail_at = pool.calls + i;
+		EXPECT_EQ(mod->init(mod, 2, &schema, alloc), 1);
+		EXPECT_NULL(mod->priv);
+		EXPECT_EQ(schema.ops.cnt, 0);
+		EXPECT_EQ(schema.strs.used, 0);
+
+		pool.fail_at = 0;
+		EXPECT_EQ(mod->init(mod, 2, &schema, alloc), 0);
+		EXPECT_EQ(schema.ops.cnt, count);
+		mod->free(mod);
+		config_schema_free(&schema);
+		EXPECT(test_alloc_clean(&pool));
+	}
+
+	END;
 }
 
 static void mod_cfg_ctx_init(mod_cfg_ctx_t *ctx)
@@ -137,10 +169,10 @@ TESTP(config_cfg_pkg_add_oom, mod_t *mod, const config_schema_t *schema)
 	config_sync_plan_t plan = {0};
 	EXPECT_PTR(config_sync_plan_init(&plan, 1, ALLOC_STD), &plan);
 
-	ctx.registry.pkgs.cnt = ctx.registry.pkgs.cap;
-	mem_oom(1);
+	EXPECT_EQ(registry_add_pkg(&ctx.registry, STRV("existing"), NULL), 0);
+	ctx.registry.pkgs.alloc.realloc = NULL;
 	EXPECT_EQ(run_build_cfg(mod, &ctx, schema, &plan, STRV_NULL, STRV("root"), DST_NONE()), 1);
-	mem_oom(0);
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
 
 	config_sync_plan_free(&plan);
 	mod_cfg_ctx_free(&ctx);
@@ -183,11 +215,9 @@ TESTP(config_cfg_deps_oom, mod_t *mod, const config_schema_t *schema)
 	config_sync_plan_t plan = {0};
 	EXPECT_PTR(config_sync_plan_init(&plan, 1, ALLOC_STD), &plan);
 
-	ctx.tmp.lists.cnt = ctx.tmp.lists.cap - 1;
-	mem_oom(1);
+	ctx.tmp.lists.alloc.realloc = NULL;
 	EXPECT_EQ(run_build_cfg(mod, &ctx, schema, &plan, STRV_NULL, STRV_NULL, DST_NONE()), 1);
-	ctx.tmp.lists.cnt = 0;
-	mem_oom(0);
+	EXPECT_EQ(ctx.tmp.lists.cnt, 0);
 
 	config_sync_plan_free(&plan);
 	mod_cfg_ctx_free(&ctx);
@@ -391,11 +421,9 @@ TESTP(config_cfg_pkg_ops_oom, mod_t *mod, const config_schema_t *schema)
 	config_sync_plan_t plan = {0};
 	EXPECT_PTR(config_sync_plan_init(&plan, 1, ALLOC_STD), &plan);
 
-	ctx.tmp.lists.cnt = ctx.tmp.lists.cap;
-	mem_oom(1);
+	ctx.tmp.lists.alloc.realloc = NULL;
 	EXPECT_EQ(run_build_cfg(mod, &ctx, schema, &plan, STRV_NULL, STRV_NULL, DST_NONE()), 1);
-	ctx.tmp.lists.cnt = 0;
-	mem_oom(0);
+	EXPECT_EQ(ctx.tmp.lists.cnt, 0);
 
 	config_sync_plan_free(&plan);
 	mod_cfg_ctx_free(&ctx);
@@ -571,11 +599,9 @@ TESTP(config_cfg_tgt_deps_oom, mod_t *mod, const config_schema_t *schema)
 	config_sync_plan_t plan = {0};
 	EXPECT_PTR(config_sync_plan_init(&plan, 1, ALLOC_STD), &plan);
 
-	ctx.tmp.lists.cnt = ctx.tmp.lists.cap - 2;
-	mem_oom(1);
+	ctx.tmp.lists.alloc.realloc = NULL;
 	EXPECT_EQ(run_build_cfg(mod, &ctx, schema, &plan, STRV_NULL, STRV_NULL, DST_NONE()), 1);
-	ctx.tmp.lists.cnt = 0;
-	mem_oom(0);
+	EXPECT_EQ(ctx.tmp.lists.cnt, 0);
 
 	config_sync_plan_free(&plan);
 	mod_cfg_ctx_free(&ctx);
@@ -745,14 +771,9 @@ TESTP(config_cfg_ext_invalid_format, mod_t *mod, const config_schema_t *schema)
 	END;
 }
 
-TESTP(config_cfg_ext_oom_second, mod_t *mod, const config_schema_t *schema)
+TESTP(config_cfg_ext_allocation_failure, mod_t *mod, const config_schema_t *schema)
 {
 	START;
-
-	mod_cfg_ctx_t warmup = {0};
-	mod_cfg_ctx_init(&warmup);
-	EXPECT_EQ(load_build_cfg(mod, &warmup, schema, STRV("ext:\n\"repo1\"\n\"repo2\"\n\n"), STRV_NULL, STRV_NULL, DST_NONE()), 0);
-	mod_cfg_ctx_free(&warmup);
 
 	mod_cfg_ctx_t ctx = {0};
 	mod_cfg_ctx_init(&ctx);
@@ -761,11 +782,32 @@ TESTP(config_cfg_ext_oom_second, mod_t *mod, const config_schema_t *schema)
 	config_sync_plan_t plan = {0};
 	EXPECT_PTR(config_sync_plan_init(&plan, 1, ALLOC_STD), &plan);
 
-	log_set_quiet(0, 1);
-	mem_oom(1);
-	EXPECT_EQ(run_build_cfg(mod, &ctx, schema, &plan, STRV_NULL, STRV_NULL, DST_NONE()), 1);
-	mem_oom(0);
-	log_set_quiet(0, 0);
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(256)];
+	test_alloc_t pool;
+	alloc_t alloc = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	for (size_t i = 1; i <= 2; i++) {
+		pool.fail_at = pool.calls + i;
+		EXPECT_EQ(mod->config_fs(mod,
+					 &ctx.config,
+					 &ctx.tmp,
+					 schema,
+					 &ctx.registry,
+					 &plan,
+					 &ctx.fs,
+					 STRV_NULL,
+					 STRV_NULL,
+					 STRV_NULL,
+					 &ctx.buf,
+					 alloc,
+					 DST_NONE()),
+			  1);
+		EXPECT_EQ(pool.calls, pool.fail_at);
+		EXPECT_EQ(plan.items.cnt, 0);
+		EXPECT(test_alloc_clean(&pool));
+	}
+
+	EXPECT_EQ(run_build_cfg(mod, &ctx, schema, &plan, STRV_NULL, STRV_NULL, DST_NONE()), 0);
+	EXPECT_EQ(plan.items.cnt, 2);
 
 	config_sync_plan_free(&plan);
 	mod_cfg_ctx_free(&ctx);
@@ -1227,10 +1269,13 @@ STEST(mod_cfg)
 {
 	SSTART;
 
+	mod_t *mod = mod_cfg_find();
+	RUNP(mod_cfg_init_allocation_failure, mod);
+
 	config_schema_t schema = {0};
 	config_schema_init(&schema, 8, ALLOC_STD);
 	mod_base_init(0, &schema, ALLOC_STD);
-	mod_t *mod = mod_cfg_init(&schema);
+	mod->init(mod, 2, &schema, ALLOC_STD);
 	RUNP(config_cfg_empty, mod, &schema);
 	RUNP(config_cfg_pkg_add_oom, mod, &schema);
 	RUNP(config_cfg_deps, mod, &schema);
@@ -1259,7 +1304,7 @@ STEST(mod_cfg)
 	RUNP(config_cfg_ext, mod, &schema);
 	RUNP(config_cfg_ext_invalid, mod, &schema);
 	RUNP(config_cfg_ext_invalid_format, mod, &schema);
-	RUNP(config_cfg_ext_oom_second, mod, &schema);
+	RUNP(config_cfg_ext_allocation_failure, mod, &schema);
 	RUNP(mod_cfg_config_fs, mod, &schema);
 	RUNP(mod_cfg_config_fs_invalid, mod, &schema);
 	RUNP(mod_cfg_config_fs_null_priv, mod, &schema);
@@ -1277,7 +1322,7 @@ STEST(mod_cfg)
 	RUNP(mod_cfg_apply_val_tgt_out_type, mod, &schema);
 	RUNP(mod_cfg_proj_cfg, mod);
 	RUNP(mod_cfg_proj_cfg_uri, mod);
-	mod_cfg_free(mod);
+	mod->free(mod);
 	config_schema_free(&schema);
 
 	SEND;

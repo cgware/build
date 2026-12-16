@@ -17,6 +17,20 @@ TEST(gen_make_null)
 	END;
 }
 
+TEST(gen_make_init_oom)
+{
+	START;
+
+	gen_driver_t drv = *gen_find_param(STRV("M"));
+	drv.alloc	 = ALLOC_STD;
+	proj_t proj	 = {0};
+	mem_oom(1);
+	EXPECT_EQ(drv.gen(&drv, &proj, STRV_NULL, STRV_NULL), 1);
+	mem_oom(0);
+
+	END;
+}
+
 TEST(gen_make_proj_build_dir)
 {
 	START;
@@ -2183,6 +2197,7 @@ STEST(gen_make)
 	SSTART;
 
 	RUN(gen_make_null);
+	RUN(gen_make_init_oom);
 	RUN(gen_make_proj_build_dir);
 	RUN(gen_make_proj_empty);
 	RUN(gen_make_proj_name);

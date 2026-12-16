@@ -3,6 +3,38 @@
 #include "log.h"
 #include "mem.h"
 #include "test.h"
+#include "test_alloc.h"
+
+TEST(config_schema_init_allocation_failure)
+{
+	START;
+
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(2048)];
+	test_alloc_t pool;
+	alloc_t alloc          = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	config_schema_t schema = {0};
+
+	EXPECT_PTR(config_schema_init(&schema, 1, alloc), &schema);
+	size_t calls = pool.calls;
+	EXPECT(calls > 0);
+	config_schema_free(&schema);
+	EXPECT(test_alloc_clean(&pool));
+
+	for (size_t i = 1; i <= calls; i++) {
+		pool.fail_at = pool.calls + i;
+		EXPECT_NULL(config_schema_init(&schema, 1, alloc));
+		EXPECT_NULL(schema.ops.data);
+		EXPECT_NULL(schema.strs.data);
+		EXPECT(test_alloc_clean(&pool));
+
+		pool.fail_at = 0;
+		EXPECT_PTR(config_schema_init(&schema, 1, alloc), &schema);
+		config_schema_free(&schema);
+		EXPECT(test_alloc_clean(&pool));
+	}
+
+	END;
+}
 
 TEST(config_schema_init_free)
 {
@@ -74,6 +106,7 @@ STEST(config_schema)
 {
 	SSTART;
 
+	RUN(config_schema_init_allocation_failure);
 	RUN(config_schema_init_free);
 	RUN(config_schema_add_ops);
 	RUN(config_schema_get_op);

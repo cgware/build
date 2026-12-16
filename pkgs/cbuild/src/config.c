@@ -8,12 +8,12 @@ config_t *config_init(config_t *config, uint cap, alloc_t alloc)
 		return NULL;
 	}
 
+	*config = (config_t){0};
 	if (arr_init(&config->vals, cap, sizeof(config_val_t), alloc) == NULL ||
 	    list_init(&config->lists, cap, sizeof(size_t), alloc) == NULL || strvbuf_init(&config->strs, cap, 16, alloc) == NULL) {
+		config_free(config);
 		return NULL;
 	}
-
-	config->prio = 0;
 
 	return config;
 }

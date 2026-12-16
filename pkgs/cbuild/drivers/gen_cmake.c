@@ -1132,8 +1132,7 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 			       "]=])\n"));
 
 		arr_t order = {0};
-		arr_init(&order, proj->pkgs.cnt, sizeof(uint), alloc);
-		ret |= proj_graph_toposort_packages(proj, &order, alloc);
+		ret |= arr_init(&order, proj->pkgs.cnt, sizeof(uint), alloc) == NULL || proj_graph_toposort_packages(proj, &order, alloc);
 
 		uint i = 0;
 		const uint *id;

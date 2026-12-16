@@ -4,6 +4,7 @@
 #include "mod_base.h"
 #include "path.h"
 #include "test.h"
+#include "test_alloc.h"
 
 static mod_t *mod_pkgs_init()
 {
@@ -50,6 +51,17 @@ TESTP(mod_pkgs_config_fs, mod_t *mod, const config_schema_t *schema)
 
 	config_sync_plan_t plan = {0};
 	config_sync_plan_init(&plan, 1, ALLOC_STD);
+
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(1024)];
+	test_alloc_t pool;
+	alloc_t alloc = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	pool.fail_at  = 2;
+	EXPECT_EQ(mod->config_fs(
+			  mod, &config, &tc, schema, &registry, &plan, &fs, STRV_NULL, STRV_NULL, STRV_NULL, &buf, alloc, DST_STD()),
+		  1);
+	EXPECT_EQ(plan.items.cnt, 0);
+	EXPECT(test_alloc_clean(&pool));
+
 	EXPECT_EQ(mod->config_fs(
 			  mod, &config, &tc, schema, &registry, &plan, &fs, STRV_NULL, STRV_NULL, STRV_NULL, &buf, ALLOC_STD, DST_STD()),
 		  0);
