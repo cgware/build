@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - &checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -34,7 +34,7 @@ jobs:
         run: cmake --build "${{ runner.temp }}/bootstrap" --config Release --parallel 2
 
       - name: Upload bootstrap
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bootstrap-${{ matrix.platform }}
           path: bin/bootstrap/build${{ runner.os == 'Windows' && '.exe' || '' }}
@@ -59,7 +59,7 @@ jobs:
       - *checkout
 
       - name: Download bootstrap
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: bootstrap-${{ matrix.platform }}
           path: bin/bootstrap
@@ -90,7 +90,7 @@ jobs:
       # CMake applies the Release optimization flags on both platforms.
       - name: Upload release executable
         if: matrix.gen == 'C' && matrix.conf == 'Release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-${{ matrix.platform }}-${{ matrix.arch }}
           path: bin/${{ matrix.arch }}-Release/bin/build${{ runner.os == 'Windows' && '.exe' || '' }}
@@ -110,7 +110,7 @@ jobs:
       - *checkout
 
       - name: Download release executable
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: build-${{ matrix.platform }}-${{ matrix.arch }}
           path: bin/${{ matrix.arch }}-Release/bin
@@ -163,7 +163,7 @@ jobs:
 
       - &linux-bootstrap
         name: Download bootstrap
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: bootstrap-linux
           path: bin/bootstrap
@@ -229,7 +229,7 @@ jobs:
 
     steps:
       - name: Download tested executables
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           pattern: build-*
 
