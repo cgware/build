@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -172,6 +173,72 @@ class Inspection(CLI):
 
 @unittest.skipUnless(sys.platform == "linux", "Uses Make and Unix Makefiles")
 class Compilation(CLI):
+    def test_compile_commands(self):
+        for generator in ("M", "C"):
+            with self.subTest(generator=generator):
+                project = self.root / generator
+                database = project / "compile_commands.json"
+                self.write(f"{generator}/include/value.h", "int value(void);\n")
+                self.write(f"{generator}/src/sub/value.c", '#include "value.h"\nint value(void) { return 1; }\n')
+                self.write(f"{generator}/src/windows/other.c", "#error wrong platform\n")
+                self.write(f"{generator}/drivers/driver.c", "int driver(void) { return 0; }\n")
+                self.write(f"{generator}/test/main.c", '#include "value.h"\nint main(void) { return value() != 1; }\n')
+                args = ("-g", generator, "-p", generator, "-b", "tmp/generated", "-B", "out")
+                self.cli(*args, "-S")
+                self.assertFalse(database.exists())
+                self.cli(*args)
+                entries = json.loads(database.read_text())
+                sources = []
+                for entry in entries:
+                    directory = Path(entry["directory"])
+                    self.assertTrue(directory.is_absolute())
+                    sources.append((directory / entry["file"]).resolve().relative_to(project.resolve()).as_posix())
+                    args_cc = shlex.split(entry["command"])
+                    self.assertIn("-c", args_cc)
+                    self.assertTrue((directory / args_cc[args_cc.index("-o") + 1]).is_file())
+                    subprocess.run([*args_cc, "-fsyntax-only"], cwd=directory, check=True, capture_output=True)
+                self.assertCountEqual(sources, ["src/sub/value.c", "drivers/driver.c", "test/main.c"])
+                database.unlink()
+                self.cli(*args, "-C")
+                self.assertEqual(json.loads(database.read_text()), entries)
+                (project / "drivers/driver.c").unlink()
+                self.write(f"{generator}/drivers/new.c", "int newer(void) { return 2; }\n")
+                self.cli(*args)
+                files = [Path(e["file"]).name for e in json.loads(database.read_text())]
+                self.assertCountEqual(files, ["value.c", "new.c", "main.c"])
+
+    def test_compile_commands_matrix(self):
+        generators = [("M", "Unix Makefiles"), ("C", "Unix Makefiles")]
+        if shutil.which("ninja"):
+            generators.append(("C", "Ninja Multi-Config"))
+        for generator, backend in generators:
+            with self.subTest(generator=generator, backend=backend):
+                name = generator + backend.replace(" ", "")
+                self.write(f"{name}/src/lib.c", "int value(void) { return 1; }\n")
+                self.cli("-g", generator, "-G", backend, "-p", name, "-a", "x64 host", "-c", "UBSan Debug")
+                entries = json.loads((self.root / name / "compile_commands.json").read_text())
+                commands = [shlex.split(e["command"]) for e in entries]
+                self.assertEqual([("-m64" in c, "-fsanitize=undefined" in c) for c in commands],
+                                 [(True, True), (True, False), (False, True), (False, False)])
+                if backend == "Ninja Multi-Config":
+                    self.cli("-C", "-g", generator, "-G", backend, "-p", name, "-c", "Release")
+                    entries = json.loads((self.root / name / "compile_commands.json").read_text())
+                    self.assertEqual(len(entries), 2)
+                    self.assertTrue(all("-DNDEBUG" in shlex.split(e["command"]) for e in entries))
+
+    def test_make_compile_commands_use_resolved_flags(self):
+        source = self.write("src/a,b.c", "int value(void) { return 0; }\n")
+        self.cli("-g", "M", "-S")
+        database = self.root / "compile_commands.json"
+        command = ["make", "-C", "tmp/build", r'CFLAGS=-Wall -DNAME=\"value\"', "all"]
+        subprocess.run([*command, "--dry-run"], cwd=self.root, capture_output=True, check=True)
+        self.assertFalse(database.exists())
+        subprocess.run(command, cwd=self.root, capture_output=True, check=True)
+        entry, = json.loads(database.read_text())
+        self.assertEqual(Path(entry["file"]), source.resolve())
+        self.assertIn('-DNAME="value"', shlex.split(entry["command"]))
+        self.assertNotIn("-Wextra", entry["command"])
+
     def test_missing_launcher_arguments(self):
         result = self.cli("--run", status=1)
         self.assertIn("Missing executable or build output session", result.stderr)
@@ -219,6 +286,10 @@ class Compilation(CLI):
                 self.assertTrue(coverage.is_file())
                 self.assertTrue((report / "index.html").is_file())
                 self.assertFalse((tools / "open.log").exists())
+                database = project / "compile_commands.json"
+                entries = json.loads(database.read_text())
+                self.assertEqual(len(entries), 2)
+                self.assertTrue(all("Coverage" in e["output"] or "Coverage" in e["directory"] for e in entries))
                 self.assertIn("Lines:", result.stdout)
                 self.assertIn("Functions:", result.stdout)
                 self.assertNotIn("Branches:", result.stdout)
@@ -236,6 +307,9 @@ class Compilation(CLI):
 
                 result = self.cli(*args, "-t", "all test cov")
                 self.assertEqual(result.stdout.splitlines().count("test ran"), 2)
+                entries = json.loads(database.read_text())
+                self.assertEqual(len(entries), 2)
+                self.assertTrue(all("Debug" in e["output"] or "Debug" in e["directory"] for e in entries))
                 self.assertTrue(debug.is_file())
                 self.assertTrue(coverage.is_file())
                 previous = (report / "lcov.info").read_bytes()

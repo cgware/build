@@ -2,6 +2,7 @@
 
 #include "coverage.h"
 #include "file/make.h"
+#include "gen_file.h"
 #include "log.h"
 #include "mem.h"
 #include "path.h"
@@ -588,30 +589,37 @@ static void add_build_flags(make_t *make, make_act_t root)
 	make_add_act(make, root, act);
 }
 
-static void add_object_recipe(make_t *make, make_act_t rule, target_type_t type, str_t *buf)
+static void add_object_recipe(make_t *make, make_act_t def, make_act_t rule, target_type_t type, str_t *buf)
 {
+	strv_t paths    = STRV("$(DIR_PKG_SRC),$(DIR_OUT_INT_SRC),$(PKGSRC_C)");
 	strv_t includes = STRV("$(DIR_PKG_SRC:%=-I%)");
 	if (type == TARGET_TYPE_DRV) {
+		paths    = STRV("$(DIR_PKG_DRV),$(DIR_OUT_DRV_PKG),$(PKGDRV_C)");
 		includes = STRV("$(DIR_PKG_DRV:%=-I%)");
 	} else if (type == TARGET_TYPE_TST) {
+		paths    = STRV("$(DIR_PKG_TST),$(DIR_OUT_INT_TST),$(PKGTST_C)");
 		includes = STRV("$(DIR_PKG_TST:%=-I%)");
 	}
 
 	buf->len = 0;
-	str_cat(buf, STRV("$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c "));
+	str_cat(buf, STRV("$(call cbuild_register,$(ARCH),$(CONFIG),"));
+	str_cat(buf, paths);
+	str_cat(buf, STRV(",$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c "));
 	str_cat(buf, includes);
 	str_cat(buf, STRV(" $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) $($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG))"));
 	if (type != TARGET_TYPE_TST) {
 		str_cat(buf, STRV(" $(CFLAGS_COV_$(CONFIG))"));
 	}
-	str_cat(buf, STRV(" -o $$@ $$<"));
+	str_cat(buf, STRV(")"));
 
 	make_act_t act;
+	make_cmd(make, MCMD(STRVS(*buf)), &act);
+	make_def_add_act(make, def, act);
 	make_rule_add_depend(make, rule, MRULE(MSTR(STRV("$(DIR_OUT_INT).flags"))));
 	add_target_progress(make, rule);
 	make_cmd(make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
 	make_rule_add_act(make, rule, act);
-	make_cmd(make, MCMD(STRVS(*buf)), &act);
+	make_cmd(make, MCMD(STRV("$$(cbuild_cc_$(PN)_$(TN)_$(ARCH)_$(CONFIG)) -o $$@ $$<")), &act);
 	make_rule_add_act(make, rule, act);
 	if (type != TARGET_TYPE_TST) {
 		make_cmd(make, MCMD(STRV("@$(if $(CFLAGS_COV_$(CONFIG)),rm -f \"$$(@:.o=.gcda)\")")), &act);
@@ -627,6 +635,53 @@ static void add_coverage_command(make_t *make, make_act_t rule, int in_define)
 	make_cmd(make, MCMD(command), &act);
 	make_rule_add_act(make, rule, act);
 }
+
+static const strv_t compile_commands =
+	STRVT("# Capture the same compiler and flags used by the object rule. Keep paths in\n"
+	      "# variables so commas in expanded filenames never become call separators.\n"
+	      "define cbuild_register\n"
+	      "cbuild_units_$1_$2 += $(PN)_$(TN)_$1_$2\n"
+	      "cbuild_src_$(PN)_$(TN)_$1_$2 := $3\n"
+	      "cbuild_obj_$(PN)_$(TN)_$1_$2 := $4\n"
+	      "cbuild_files_$(PN)_$(TN)_$1_$2 := $(sort $5)\n"
+	      "cbuild_cc_$(PN)_$(TN)_$1_$2 := $6\n"
+	      "endef\n"
+	      "\n"
+	      "define cbuild_tab\n"
+	      "\t\n"
+	      "endef\n"
+	      "cbuild_json = $(subst $(cbuild_tab),\\t,$(subst \",\\\",$(subst \\,\\\\,$1)))\n"
+	      "cbuild_database := $(DIR_PROJ)compile_commands.json\n"
+	      "\n"
+	      "define cbuild_entry\n"
+	      "$(file >>$(cbuild_tmp),$(cbuild_sep)  {\"directory\":\"$(call cbuild_json,$(CURDIR))\",\"file\":\"$(call "
+	      "cbuild_json,$(abspath $2))\",\"output\":\"$(call cbuild_json,$(abspath $3))\",\"command\":\"$(call "
+	      "cbuild_json,$1 -o $3 $2)\"})\n"
+	      "$(eval cbuild_sep := ,)\n"
+	      "endef\n"
+	      "\n"
+	      "cbuild_entries = $(foreach src,$(cbuild_files_$1),$(call cbuild_entry,$(cbuild_cc_$1),$(src),$(patsubst "
+	      "$(cbuild_src_$1)%.c,$(cbuild_obj_$1)%.o,$(src))))\n"
+	      "\n"
+	      ".PHONY: cbuild-coverage cbuild-compile-commands\n"
+	      "cbuild-coverage: cov\n"
+	      "\n"
+	      "ifeq ($(filter cbuild-coverage,$(MAKECMDGOALS)),)\n"
+	      "cbuild_configs := $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),Coverage,$(CONFIGS))\n"
+	      "all test cov FORCE: | cbuild-compile-commands\n"
+	      "ifeq (,$(findstring n,$(firstword -$(MAKEFLAGS))))\n"
+	      "cbuild-compile-commands:\n"
+	      "\t$(if $(wildcard $(cbuild_database)/.),$(error $(cbuild_database) is a directory))\n"
+	      "\t$(eval cbuild_tmp := $(shell mktemp \"$(cbuild_database).XXXXXXXX\"))\n"
+	      "\t$(if $(cbuild_tmp),,$(error Cannot create $(cbuild_database)))\n"
+	      "\t$(file >$(cbuild_tmp),[)\n"
+	      "\t$(foreach a,$(ARCHS),$(foreach c,$(cbuild_configs),$(foreach unit,$(cbuild_units_$(a)_$(c)),$(call "
+	      "cbuild_entries,$(unit)))))\n"
+	      "\t$(file >>$(cbuild_tmp),])\n"
+	      "\t@if cmp -s \"$(cbuild_tmp)\" \"$(cbuild_database)\"; then rm -f \"$(cbuild_tmp)\"; else mv -f \"$(cbuild_tmp)\" "
+	      "\"$(cbuild_database)\"; fi\n"
+	      "endif\n"
+	      "endif\n");
 
 static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir, strv_t build_dir)
 {
@@ -679,7 +734,8 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	make_var(&make, STRV("BUILD_CONFIGS"), MAKE_VAR_INST, &act);
 	make_var_add_val(&make,
 			 act,
-			 MSTR(STRV("$(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))")));
+			 MSTR(STRV("$(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+				   "$(filter-out $(CONFIGS),Coverage))")));
 	make_add_act(&make, root, act);
 	make_empty(&make, &act);
 	make_add_act(&make, root, act);
@@ -910,6 +966,11 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 	add_build_flags(&make, root);
 
+	make_cmd(&make, MCMD(STRV("include compile_commands.mk")), &act);
+	make_add_act(&make, root, act);
+	make_empty(&make, &act);
+	make_add_act(&make, root, act);
+
 	defines_t protos_defs[] = {
 		[PKG_URI_PROTO_GIT]   = {STRVT("fetch_git")},
 		[PKG_URI_PROTO_HTTPS] = {STRVT("fetch_wget")},
@@ -1057,7 +1118,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_EXE, &buf);
+		add_object_recipe(&make, def, def_rule_obj, TARGET_TYPE_EXE, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -1122,7 +1183,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_LIB, &buf);
+		add_object_recipe(&make, def, def_rule_obj, TARGET_TYPE_LIB, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -1171,7 +1232,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGDRV_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_DRV, &buf);
+		add_object_recipe(&make, def, def_rule_obj, TARGET_TYPE_DRV, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -1362,7 +1423,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_TST, &buf);
+		add_object_recipe(&make, def, def_rule_obj, TARGET_TYPE_TST, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -1480,7 +1541,8 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 	str_free(&buf);
 
-	return ret || (types[TARGET_TYPE_TST] && gen_coverage(drv->fs, build_dir));
+	return ret || gen_file(drv->fs, build_dir, STRV("compile_commands.mk"), compile_commands) ||
+	       (types[TARGET_TYPE_TST] && gen_coverage(drv->fs, build_dir));
 }
 
 static gen_driver_t make = {

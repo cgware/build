@@ -1,6 +1,6 @@
 #include "coverage.h"
 
-#include "path.h"
+#include "gen_file.h"
 
 static const strv_t script =
 	STRVT("#!/bin/sh\n"
@@ -119,12 +119,5 @@ static const strv_t script =
 
 int gen_coverage(fs_t *fs, strv_t build_dir)
 {
-	path_t path;
-	void *file;
-	if (!path_init(&path, build_dir) || !path_push(&path, STRV("coverage.sh")) || fs_open(fs, STRVS(path), "w", &file)) {
-		return 1;
-	}
-
-	int ret = fs_writes(fs, file, script);
-	return fs_close(fs, file) || ret;
+	return gen_file(fs, build_dir, STRV("coverage.sh"), script);
 }

@@ -16,6 +16,8 @@
 	"endef\n"                                                                                                                          \
 	"\n"                                                                                                                               \
 	"$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _flags,$(a),$(c)))))\n"                                           \
+	"\n"                                                                                                                               \
+	"include compile_commands.mk\n"                                                                                                    \
 	"\n"
 
 TEST(gen_make_null)
@@ -50,8 +52,9 @@ TEST(gen_make_proj_build_dir)
 
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_build_dir(&com, STRV("M")), 0);
+	EXPECT_EQ(fs_isfile(&com.fs, STRV("tmp/build/compile_commands.mk")), 1);
 
-	char buf[4096] = {0};
+	char buf[4608] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("tmp/build/Makefile"), &tmp);
@@ -60,7 +63,8 @@ TEST(gen_make_proj_build_dir)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -167,7 +171,7 @@ TEST(gen_make_proj_empty)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_empty(&com, STRV("M")), 0);
 
-	char buf[4096] = {0};
+	char buf[4608] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -176,7 +180,8 @@ TEST(gen_make_proj_empty)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -283,7 +288,7 @@ TEST(gen_make_proj_name)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_name(&com, STRV("M")), 0);
 
-	char buf[4096] = {0};
+	char buf[4608] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -292,7 +297,8 @@ TEST(gen_make_proj_name)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -399,7 +405,7 @@ TEST(gen_make_proj_unknown)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_unknown(&com, STRV("M")), 0);
 
-	char buf[4096] = {0};
+	char buf[4608] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -408,7 +414,8 @@ TEST(gen_make_proj_unknown)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -528,7 +535,7 @@ TEST(gen_make_proj_exe)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_exe(&com, STRV("M")), 0);
 
-	char buf[6144] = {0};
+	char buf[6656] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -537,7 +544,8 @@ TEST(gen_make_proj_exe)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -622,8 +630,8 @@ TEST(gen_make_proj_exe)
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "\n",
-		    3200);
-	EXPECT_STRN(tmp.data + 3200,
+		    3216);
+	EXPECT_STRN(tmp.data + 3216,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -649,12 +657,14 @@ TEST(gen_make_proj_exe)
 		    "$($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
 		    "\n"
+		    "$(call cbuild_register,$(ARCH),$(CONFIG),$(DIR_PKG_SRC),$(DIR_OUT_INT_SRC),$(PKGSRC_C),"
+		    "$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
+		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)))\n"
 		    "$(DIR_OUT_INT_SRC)%.o: $(DIR_PKG_SRC)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG))) $(DIR_OUT_INT).flags\n"
 		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
-		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
-		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<\n"
+		    "\t$$(cbuild_cc_$(PN)_$(TN)_$(ARCH)_$(CONFIG)) -o $$@ $$<\n"
 		    "\t@$(if $(CFLAGS_COV_$(CONFIG)),rm -f \"$$(@:.o=.gcda)\")\n"
 		    "\n"
 		    "endef\n"
@@ -669,7 +679,7 @@ TEST(gen_make_proj_exe)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3200);
+		    tmp.len - 3216);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -692,7 +702,7 @@ TEST(gen_make_proj_lib)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_lib(&com, STRV("M")), 0);
 
-	char buf[6144] = {0};
+	char buf[6656] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -701,7 +711,8 @@ TEST(gen_make_proj_lib)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -786,9 +797,9 @@ TEST(gen_make_proj_lib)
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "\n",
-		    3200);
+		    3216);
 
-	EXPECT_STRN(tmp.data + 3200,
+	EXPECT_STRN(tmp.data + 3216,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -811,12 +822,14 @@ TEST(gen_make_proj_lib)
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\tar rcs $$@ $(PKGSRC_OBJ)\n"
 		    "\n"
+		    "$(call cbuild_register,$(ARCH),$(CONFIG),$(DIR_PKG_SRC),$(DIR_OUT_INT_SRC),$(PKGSRC_C),"
+		    "$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
+		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)))\n"
 		    "$(DIR_OUT_INT_SRC)%.o: $(DIR_PKG_SRC)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
 		    "$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG))) $(DIR_OUT_INT).flags\n"
 		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
-		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
-		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<\n"
+		    "\t$$(cbuild_cc_$(PN)_$(TN)_$(ARCH)_$(CONFIG)) -o $$@ $$<\n"
 		    "\t@$(if $(CFLAGS_COV_$(CONFIG)),rm -f \"$$(@:.o=.gcda)\")\n"
 		    "\n"
 		    "endef\n"
@@ -831,7 +844,7 @@ TEST(gen_make_proj_lib)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3200);
+		    tmp.len - 3216);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -871,7 +884,7 @@ TEST(gen_make_proj_ext)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_ext(&com, STRV("M")), 0);
 
-	char buf[6144] = {0};
+	char buf[6656] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -880,7 +893,8 @@ TEST(gen_make_proj_ext)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -965,9 +979,9 @@ TEST(gen_make_proj_ext)
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "\n",
-		    3200);
+		    3216);
 
-	EXPECT_STRN(tmp.data + 3200,
+	EXPECT_STRN(tmp.data + 3216,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -1019,7 +1033,7 @@ TEST(gen_make_proj_ext)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3200);
+		    tmp.len - 3216);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -1050,7 +1064,7 @@ TEST(gen_make_proj_test)
 	EXPECT_EQ(t_gen_proj_test(&com, STRV("M")), 0);
 	EXPECT_EQ(fs_isfile(&com.fs, STRV("coverage.sh")), 1);
 
-	char buf[7680] = {0};
+	char buf[8192] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -1059,7 +1073,8 @@ TEST(gen_make_proj_test)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 0\n"
 		    "\n"
-		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cbuild-coverage cov_% %/cov,$(MAKECMDGOALS)),"
+		    "$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -1154,8 +1169,8 @@ TEST(gen_make_proj_test)
 		    "" EXPECTED_BUILD_FLAGS ""
 		    "cbuild_run = $(if $(CBUILD_LAUNCHER),\"$$CBUILD_LAUNCHER\" --run)\n"
 		    "\n",
-		    3689);
-	EXPECT_STRN(tmp.data + 3689,
+		    3734);
+	EXPECT_STRN(tmp.data + 3734,
 		    "define _test\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_TST_FILE)\n"
 		    "\n"
@@ -1193,12 +1208,14 @@ TEST(gen_make_proj_test)
 		    "$($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
 		    "\n"
+		    "$(call cbuild_register,$(ARCH),$(CONFIG),$(DIR_PKG_TST),$(DIR_OUT_INT_TST),$(PKGTST_C),"
+		    "$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_TST:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
+		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)))\n"
 		    "$(DIR_OUT_INT_TST)%.o: $(DIR_PKG_TST)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG))) $(DIR_OUT_INT).flags\n"
 		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
-		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_TST:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
-		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) -o $$@ $$<\n"
+		    "\t$$(cbuild_cc_$(PN)_$(TN)_$(ARCH)_$(CONFIG)) -o $$@ $$<\n"
 		    "\n"
 		    "endef\n"
 		    "\n"
@@ -1230,7 +1247,7 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _cov,$(a),$(c)))))\n"
 		    "\n",
-		    tmp.len - 3689);
+		    tmp.len - 3734);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,

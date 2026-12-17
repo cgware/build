@@ -133,9 +133,9 @@ static int run_targets(const runner_t *runner, const char *const options[], size
 		}
 
 		if (!ret && coverage && last_config) {
+			word = argv.cnt > first_target ? "cbuild-coverage" : "cov";
 			arr_reset(&argv, first_target);
-			word = "cov";
-			ret  = arr_addv(&argv, &word, NULL) ? 1 : run_command(runner, &argv, command);
+			ret = arr_addv(&argv, &word, NULL) ? 1 : run_command(runner, &argv, command);
 		}
 	}
 
@@ -171,9 +171,16 @@ static int compile_cmake(const runner_t *runner, const char *build_path, const c
 	strv_t generator      = opts->cmake_generator;
 	strv_t configurations = opts->config;
 	int visual_studio     = strv_starts_with(generator, STRV("Visual Studio "));
-	int multi_config      = visual_studio || strv_eq(generator, STRV("Ninja Multi-Config")) || strv_eq(generator, STRV("Xcode"));
+	int ninja_multi	      = strv_eq(generator, STRV("Ninja Multi-Config"));
+	int multi_config      = visual_studio || ninja_multi || strv_eq(generator, STRV("Xcode"));
 	str_t configs	      = strn(configurations.len ? configurations.data : "", configurations.len, configurations.len + 1);
-	if (!configs.data) {
+	str_t selected	      = STR_NULL;
+	if (ninja_multi && configurations.len) {
+		selected = strf("CBUILD_CONFIGS=%.*s", (int)configurations.len, configurations.data);
+	}
+	if (!configs.data || (ninja_multi && configurations.len && !selected.data)) {
+		str_free(&configs);
+		str_free(&selected);
 		return 1;
 	}
 
@@ -187,6 +194,7 @@ static int compile_cmake(const runner_t *runner, const char *build_path, const c
 					 "-E",
 					 "env",
 					 "CBUILD_PROGRESS=1",
+					 selected.data,
 					 opts->open ? "CBUILD_OPEN=1" : "CBUILD_OPEN=0",
 					 "cmake",
 					 "--build",
@@ -199,6 +207,7 @@ static int compile_cmake(const runner_t *runner, const char *build_path, const c
 		config = next;
 	} while (!ret && config);
 
+	str_free(&selected);
 	str_free(&configs);
 
 	return ret;

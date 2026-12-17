@@ -18,11 +18,16 @@ TEST(proj_gen_folders)
 	drv.alloc = ALLOC_STD;
 
 	EXPECT_EQ(proj_gen(NULL, NULL, STRV_NULL, STRV_NULL), 1);
-	EXPECT_EQ(proj_gen(NULL, &drv, STRV("."), STRV(".")), 0);
+	EXPECT_EQ(proj_gen(NULL, &drv, STRV("./"), STRV("./tmp/generated")), 0);
 
 	EXPECT_EQ(fs_isfile(&fs, STRV("./bin/.gitignore")), 1);
 	EXPECT_EQ(fs_isfile(&fs, STRV("./tmp/.gitignore")), 1);
-	EXPECT_EQ(fs_isdir(&fs, STRV("./tmp/build")), 1);
+	EXPECT_EQ(fs_isdir(&fs, STRV("./tmp/generated")), 1);
+	EXPECT_EQ(fs_isdir(&fs, STRV("./tmp/build")), 0);
+
+	int quiet = log_set_quiet(0, 1);
+	EXPECT_EQ(proj_gen(NULL, &drv, STRV("./"), STRV("./tmp/.gitignore")), 1);
+	log_set_quiet(0, quiet);
 
 	fs_free(&fs);
 

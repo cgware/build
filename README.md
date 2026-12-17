@@ -48,6 +48,28 @@ optional `unresolved` array for references that could not be resolved.
 Both `validate` and `doctor` exit nonzero for incomplete projects. Diagnostics
 go to standard error.
 
+## Use the compilation database
+
+Run `build` or `build -g C` to create `compile_commands.json` in the project
+root for clangd and other C tooling. With `-p`, the file goes in the selected
+project. The database includes sources from libraries, executables, drivers,
+tests, and dependencies built by the project.
+
+`build -C` refreshes the database from the existing build files, even when
+all objects are up to date. Run a normal build after changing the project
+layout or CMake configuration. `build -S` only generates build files and leaves
+the database untouched.
+
+Each selected architecture and configuration gets its own entry per source.
+For example, `build -a "x64 x86" -c "Debug Release"` puts x64 Debug first
+for editors. `build -t cov` exports Coverage commands. When combined with
+other targets, coverage preserves the main build's database.
+
+GNU Make 4.0 or newer uses the same compiler and flags as the object recipes.
+CMake uses its native export with Makefile and Ninja generators. Ninja
+Multi-Config requires CMake 3.19 or newer for database generation. Visual
+Studio and Xcode generators leave the database untouched.
+
 ## Run tests with sanitizers
 
 Select `ASan` for AddressSanitizer or `UBSan` for UndefinedBehaviorSanitizer.

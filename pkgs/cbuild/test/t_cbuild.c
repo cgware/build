@@ -124,7 +124,7 @@ TEST(cmake_commands)
 	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[0]), STRV("|--config|Debug|--target|cbuild-run-tests")));
 	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[1]), STRV("|--config|Release|--target|cbuild-run-tests")));
 	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[2]), STRV("|CBUILD_OPEN=1|")));
-	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[2]), STRV("|--target|cov")));
+	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[2]), STRV("|--target|cbuild-coverage")));
 
 	calls = (commands_t){0};
 	opts.targets = STRV("cov");

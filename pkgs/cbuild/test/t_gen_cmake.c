@@ -96,8 +96,9 @@ TEST(gen_cmake_proj_build_dir)
 
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_build_dir(&com, STRV("C")), 0);
+	EXPECT_EQ(fs_isfile(&com.fs, STRV("tmp/build/compile_commands.cmake")), 1);
 
-	char buf[7168] = {0};
+	char buf[7680] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("tmp/build/CMakeLists.txt"), &tmp);
@@ -143,6 +144,7 @@ TEST(gen_cmake_proj_build_dir)
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
+		    "include(compile_commands.cmake)\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
@@ -190,6 +192,12 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
+		    "\tif(CMAKE_EXPORT_COMPILE_COMMANDS)\n"
+		    "\t\tadd_custom_target(cbuild-compile-commands ALL)\n"
+		    "\t\tadd_dependencies(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tcbuild_compile_commands(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tset(test_dependencies cbuild-compile-commands)\n"
+		    "\tendif()\n"
 		    "else()\n"
 		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
@@ -220,12 +228,12 @@ TEST(gen_cmake_proj_build_dir)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    3066);
+		    3377);
 
-	EXPECT_STRN(tmp.data + 3930,
+	EXPECT_STRN(tmp.data + 4241,
 		    "" EXPECTED_TEST_TARGET ""
-		    "add_custom_target(cov)\n",
-		    tmp.len - 3930);
+		    "add_custom_target(cbuild-coverage)\nadd_custom_target(cov DEPENDS cbuild-coverage)\n",
+		    tmp.len - 4241);
 
 	t_gen_free(&com);
 
@@ -239,7 +247,7 @@ TEST(gen_cmake_proj_empty)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_empty(&com, STRV("C")), 0);
 
-	char buf[7168] = {0};
+	char buf[7680] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -285,6 +293,7 @@ TEST(gen_cmake_proj_empty)
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
+		    "include(compile_commands.cmake)\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
@@ -332,6 +341,12 @@ TEST(gen_cmake_proj_empty)
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
+		    "\tif(CMAKE_EXPORT_COMPILE_COMMANDS)\n"
+		    "\t\tadd_custom_target(cbuild-compile-commands ALL)\n"
+		    "\t\tadd_dependencies(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tcbuild_compile_commands(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tset(test_dependencies cbuild-compile-commands)\n"
+		    "\tendif()\n"
 		    "else()\n"
 		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
@@ -362,12 +377,12 @@ TEST(gen_cmake_proj_empty)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    3066);
+		    3377);
 
-	EXPECT_STRN(tmp.data + 3924,
+	EXPECT_STRN(tmp.data + 4235,
 		    "" EXPECTED_TEST_TARGET ""
-		    "add_custom_target(cov)\n",
-		    tmp.len - 3924);
+		    "add_custom_target(cbuild-coverage)\nadd_custom_target(cov DEPENDS cbuild-coverage)\n",
+		    tmp.len - 4235);
 
 	t_gen_free(&com);
 
@@ -381,7 +396,7 @@ TEST(gen_cmake_proj_name)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_name(&com, STRV("C")), 0);
 
-	char buf[7168] = {0};
+	char buf[7680] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -427,6 +442,7 @@ TEST(gen_cmake_proj_name)
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
+		    "include(compile_commands.cmake)\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
@@ -474,6 +490,12 @@ TEST(gen_cmake_proj_name)
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
+		    "\tif(CMAKE_EXPORT_COMPILE_COMMANDS)\n"
+		    "\t\tadd_custom_target(cbuild-compile-commands ALL)\n"
+		    "\t\tadd_dependencies(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tcbuild_compile_commands(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tset(test_dependencies cbuild-compile-commands)\n"
+		    "\tendif()\n"
 		    "else()\n"
 		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
@@ -504,12 +526,12 @@ TEST(gen_cmake_proj_name)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    3066);
+		    3377);
 
-	EXPECT_STRN(tmp.data + 3928,
+	EXPECT_STRN(tmp.data + 4239,
 		    "" EXPECTED_TEST_TARGET ""
-		    "add_custom_target(cov)\n",
-		    tmp.len - 3928);
+		    "add_custom_target(cbuild-coverage)\nadd_custom_target(cov DEPENDS cbuild-coverage)\n",
+		    tmp.len - 4239);
 
 	t_gen_free(&com);
 
@@ -569,6 +591,7 @@ TEST(gen_cmake_proj_unknown)
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
+		    "include(compile_commands.cmake)\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
@@ -616,6 +639,12 @@ TEST(gen_cmake_proj_unknown)
 		    "\t\t\tendforeach()\n"
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
+		    "\tif(CMAKE_EXPORT_COMPILE_COMMANDS)\n"
+		    "\t\tadd_custom_target(cbuild-compile-commands ALL)\n"
+		    "\t\tadd_dependencies(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tcbuild_compile_commands(cbuild-compile-commands ${test_dependencies})\n"
+		    "\t\tset(test_dependencies cbuild-compile-commands)\n"
+		    "\tendif()\n"
 		    "else()\n"
 		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
@@ -652,9 +681,9 @@ TEST(gen_cmake_proj_unknown)
 		    "]=])\n"
 		    "\n"
 		    "\tinclude(pkg.cmake)\n",
-		    3300);
+		    3611);
 
-	EXPECT_STRN(tmp.data + 4158,
+	EXPECT_STRN(tmp.data + 4469,
 		    "\tif(cbuild_tests)\n"
 		    "\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests.cmake\")\n"
 		    "\t\tset_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES \"${test_file}\")\n"
@@ -686,8 +715,8 @@ TEST(gen_cmake_proj_unknown)
 		    "endif()\n"
 		    "\n"
 		    "" EXPECTED_TEST_TARGET ""
-		    "add_custom_target(cov)\n",
-		    tmp.len - 4158);
+		    "add_custom_target(cbuild-coverage)\nadd_custom_target(cov DEPENDS cbuild-coverage)\n",
+		    tmp.len - 4469);
 
 	fs_reads(&com.fs, STRV("pkg.cmake"), &tmp);
 	EXPECT_STRN(tmp.data,
