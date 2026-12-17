@@ -1,0 +1,21 @@
+Example	Linux	Windows
+17_hello	exe/bin/hello	-
+18_hello_deps	ext/hello/bin/hello	-
+04_drv_test	test/04_drv_test ../../tmp/report/cov/index.html	test/04_drv_test.exe
+06_lib_drv_test	lib/06_lib_drv_test.a test/06_lib_drv_test ../../tmp/report/cov/index.html	lib/06_lib_drv_test.lib test/06_lib_drv_test.exe
+12_extern	lib/cbase.a	lib/cbase.lib
+13_zip	../../tmp/dl/cbase-cef9bd84547f055b91d7dd80ad9b6a769e6c99a8.zip ext/cbase/cbase.a bin/exe	../../tmp/dl/cbase-cef9bd84547f055b91d7dd80ad9b6a769e6c99a8.zip ext/cbase/cbase.lib bin/exe.exe
+14_tar_gz	../../tmp/dl/cbase-cef9bd84547f055b91d7dd80ad9b6a769e6c99a8.tar.gz libs/cbase.a bin/exe	../../tmp/dl/cbase-cef9bd84547f055b91d7dd80ad9b6a769e6c99a8.tar.gz libs/cbase.lib bin/exe.exe
+05_drv_exe	bin/05_drv_exe	bin/05_drv_exe.exe
+09_rdepends_drv	lib/base.a bin/exe	lib/base.lib bin/exe.exe
+10_exe_dep_lib_drv	lib/lib.a bin/exe	lib/lib.lib bin/exe.exe
+11_exe_drv_lib	bin/exe	bin/exe.exe
+00_exe	bin/00_exe	bin/00_exe.exe
+01_lib	lib/01_lib.a	lib/01_lib.lib
+02_test	test/02_test	test/02_test.exe
+03_lib_test	lib/03_lib_test.a test/03_lib_test ../../tmp/report/cov/index.html	lib/03_lib_test.lib test/03_lib_test.exe
+07_multi	bin/a bin/b	bin/a.exe bin/b.exe
+08_rdepends_lib	lib/base.a lib/lib1.a lib/lib2.a bin/exe	lib/base.lib lib/lib1.lib lib/lib2.lib bin/exe.exe
+15_platform	bin/15_platform	bin/15_platform.exe
+16_example	bin/16_example_example	bin/16_example_example.exe
+20_local_extern	lib/base.a bin/20_local_extern	lib/base.lib bin/20_local_extern.exe

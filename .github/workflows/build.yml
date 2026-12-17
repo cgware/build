@@ -96,15 +96,15 @@ jobs:
           path: bin/${{ matrix.arch }}-Release/bin/build${{ runner.os == 'Windows' && '.exe' || '' }}
           if-no-files-found: error
 
-  test:
+  test-linux:
     needs: build
-    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-latest' || 'windows-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux, windows]
-        arch: [x64, x86]
+        generator: [make, cmake, ninja, ninja-multi]
+        cli_arch: [x86, x64]
 
     steps:
       - *checkout
@@ -112,29 +112,52 @@ jobs:
       - name: Download release executable
         uses: actions/download-artifact@v8
         with:
-          name: build-${{ matrix.platform }}-${{ matrix.arch }}
-          path: bin/${{ matrix.arch }}-Release/bin
+          name: build-linux-${{ matrix.cli_arch }}
+          path: bin/release
 
       - name: Prepare Linux tests
-        if: runner.os == 'Linux'
+        env:
+          GENERATOR: ${{ matrix.generator }}
         run: |
-          chmod +x bin/${{ matrix.arch }}-Release/bin/build
+          chmod +x bin/release/build
+          packages=(gcc-multilib lcov)
+          if [[ "$GENERATOR" == ninja* ]]; then
+            packages+=(ninja-build)
+          fi
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib lcov ninja-build
+          sudo apt-get install -y "${packages[@]}"
 
       - name: Test release CLI
-        if: matrix.arch == 'x64'
-        run: >-
-          ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/test-cli.py
-          ./bin/x64-Release/bin/build${{ runner.os == 'Windows' && '.exe' || '' }}
+        if: matrix.cli_arch == 'x64' && matrix.generator == 'ninja'
+        run: python3 scripts/test-cli.py ./bin/release/build
 
       - name: Test Linux examples
-        if: runner.os == 'Linux'
-        run: ./scripts/test.sh ${{ matrix.arch }} Release
+        run: ./scripts/test.sh ./bin/release/build ${{ matrix.generator }} "host x86 x64"
+
+  test-windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        cli_arch: [x86, x64]
+
+    steps:
+      - *checkout
+
+      - name: Download release executable
+        uses: actions/download-artifact@v8
+        with:
+          name: build-windows-${{ matrix.cli_arch }}
+          path: bin/release
+
+      - name: Test release CLI
+        if: matrix.cli_arch == 'x64'
+        run: python scripts/test-cli.py ./bin/release/build.exe
 
       - name: Test Windows examples
-        if: runner.os == 'Windows'
-        run: ./scripts/test.bat ${{ matrix.arch }} Release
+        run: ./scripts/test.bat ./bin/release/build.exe msvc "host x86 x64"
 
   coverage:
     needs: bootstrap
@@ -199,7 +222,7 @@ jobs:
           "$cli" -p examples/20_local_extern -g ${{ matrix.generator }} -O 0
 
   release:
-    needs: [coverage, sanitize, test]
+    needs: [coverage, sanitize, test-linux, test-windows]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15

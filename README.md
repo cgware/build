@@ -70,6 +70,32 @@ CMake uses its native export with Makefile and Ninja generators. Ninja
 Multi-Config requires CMake 3.19 or newer for database generation. Visual
 Studio and Xcode generators leave the database untouched.
 
+## Test the examples
+
+From the project root, pass the build executable, generator, target
+architecture and an optional example name. Quote multiple architectures
+to test them together in one build.
+
+```sh
+./scripts/test.sh ./bin/x64-Release/bin/build ninja x64
+./scripts/test.sh ./bin/x86-Release/bin/build ninja-multi "host x86 x64" 03_lib_test
+```
+
+Linux supports `make`, `cmake` (Unix Makefiles), `ninja` and `ninja-multi`.
+On Windows, use PowerShell 7 and the Visual Studio generator.
+
+```powershell
+./scripts/test.bat ./bin/x64-Release/bin/build.exe msvc host
+```
+
+CI runs each generator with both the x86 and x64 Release executables.
+Each executable builds every supported example for `host`, `x86` and `x64`
+together, checking Debug and Release outputs for each target architecture.
+Linux also runs coverage. Set `TEST_QUICK=1` for Debug only or `TEST_JOBS`
+to change the number of examples run in parallel (up to four by default).
+The scripts clean each selected example's build directories. Run different
+generators in separate checkouts if testing them concurrently.
+
 ## Run tests with sanitizers
 
 Select `ASan` for AddressSanitizer or `UBSan` for UndefinedBehaviorSanitizer.
