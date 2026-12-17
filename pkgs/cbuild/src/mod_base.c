@@ -4,6 +4,60 @@
 #include "log.h"
 #include "path.h"
 
+static int add_dependency(proj_t *proj, const pkg_t *pkg, uint id, uint dep, strv_t unresolved)
+{
+	if (!pkg) {
+		return unresolved.data ? proj_add_unresolved(proj, id, unresolved) : proj_add_dep(proj, id, dep);
+	}
+	if (pkg->has_targets) {
+		const target_t *t;
+		id = pkg->targets;
+		list_foreach(&proj->targets, id, t)
+		{
+			if (unresolved.data ? proj_add_unresolved(proj, id, unresolved) : proj_add_dep(proj, id, dep)) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+static int apply_dep(proj_t *proj, const pkg_t *owner, uint id, strv_t ref, int incomplete)
+{
+	strv_t name, target;
+	strv_lsplit(ref, ':', &name, &target);
+	uint pkg_id;
+	const pkg_t *pkg = proj_find_pkg(proj, name, &pkg_id);
+	if (!pkg) {
+		if (incomplete) {
+			return add_dependency(proj, owner, id, 0, ref);
+		}
+		log_error("cbuild.config", "package not found: %.*s", (int)name.len, name.data);
+		return 1;
+	}
+
+	list_node_t dep;
+	if (target.len) {
+		if (!proj_find_target(proj, pkg_id, target, &dep)) {
+			log_error("cbuild.config", "target not found: %.*s", (int)ref.len, ref.data);
+			return 1;
+		}
+		return add_dependency(proj, owner, id, dep, STRV_NULL);
+	}
+
+	if (pkg->has_targets) {
+		const target_t *t;
+		dep = pkg->targets;
+		list_foreach(&proj->targets, dep, t)
+		{
+			if (t->type != TARGET_TYPE_TST && add_dependency(proj, owner, id, dep, STRV_NULL)) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
 static int mod_base_apply_val(mod_t *mod, const config_schema_t *schema, const config_t *config, const config_val_t *v, proj_t *proj)
 
 {
@@ -53,63 +107,15 @@ static int mod_base_apply_val(mod_t *mod, const config_schema_t *schema, const c
 		}
 		return proj_set_str(proj, pkg->strs + PKG_STR_PATH, val);
 	}
-	case CONFIG_PKG_DEPS: {
+	case CONFIG_PKG_DEPS:
+	case CONFIG_TGT_DEPS: {
 		const size_t *str;
 		list_node_t it = v->args.l;
 		list_foreach(&config->lists, it, str)
 		{
-			strv_t dep_pkg_name, dep_target_name;
-			strv_lsplit(strvbuf_get(&config->strs, *str), ':', &dep_pkg_name, &dep_target_name);
-
-			uint dep_pkg_id;
-			pkg_t *dep_pkg = proj_find_pkg(proj, dep_pkg_name, &dep_pkg_id);
-			if (dep_pkg == NULL) {
-				log_error("cbuild", "proj_cfg", NULL, "package not found: %.*s", dep_pkg_name.len, dep_pkg_name.data);
+			strv_t ref = strvbuf_get(&config->strs, *str);
+			if (apply_dep(proj, pkg, v->tgt, ref, config->missing.off.cnt)) {
 				return 1;
-			}
-
-			if (dep_target_name.len > 0) {
-				uint dep_target_id;
-				target_t *target = proj_find_target(proj, dep_pkg_id, dep_target_name, &dep_target_id);
-				if (target == NULL) {
-					log_error("cbuild",
-						  "proj_cfg",
-						  NULL,
-						  "target not found: %.*s:%.*s",
-						  dep_pkg_name.len,
-						  dep_pkg_name.data,
-						  dep_target_name.len,
-						  dep_target_name.data);
-					return 1;
-				}
-				if (pkg->has_targets) {
-					target_t *target;
-					list_node_t k = pkg->targets;
-					list_foreach(&proj->targets, k, target)
-					{
-						proj_add_dep(proj, k, dep_target_id);
-					}
-				}
-			} else {
-				if (dep_pkg->has_targets) {
-					target_t *target;
-					list_node_t j = dep_pkg->targets;
-					list_foreach(&proj->targets, j, target)
-					{
-						if (target->type == TARGET_TYPE_TST) {
-							continue;
-						}
-
-						if (pkg->has_targets) {
-							target_t *target;
-							list_node_t k = pkg->targets;
-							list_foreach(&proj->targets, k, target)
-							{
-								proj_add_dep(proj, k, j);
-							}
-						}
-					}
-				}
 			}
 		}
 		break;
@@ -132,53 +138,6 @@ static int mod_base_apply_val(mod_t *mod, const config_schema_t *schema, const c
 			strv_t val = strvbuf_get(&config->strs, *str);
 			if (proj_add_inc_priv(proj, v->tgt, val)) {
 				return 1;
-			}
-		}
-		break;
-	}
-	case CONFIG_TGT_DEPS: {
-		const size_t *str;
-		list_node_t it = v->args.l;
-		list_foreach(&config->lists, it, str)
-		{
-			strv_t dep_pkg_name, dep_target_name;
-			strv_lsplit(strvbuf_get(&config->strs, *str), ':', &dep_pkg_name, &dep_target_name);
-
-			uint dep_pkg_id;
-			pkg_t *dep_pkg = proj_find_pkg(proj, dep_pkg_name, &dep_pkg_id);
-			if (dep_pkg == NULL) {
-				log_error("cbuild", "proj_cfg", NULL, "package not found: %.*s", dep_pkg_name.len, dep_pkg_name.data);
-				return 1;
-			}
-
-			if (dep_target_name.len > 0) {
-				uint dep_target_id;
-				target_t *target = proj_find_target(proj, dep_pkg_id, dep_target_name, &dep_target_id);
-				if (target == NULL) {
-					log_error("cbuild",
-						  "proj_cfg",
-						  NULL,
-						  "target not found: %.*s:%.*s",
-						  dep_pkg_name.len,
-						  dep_pkg_name.data,
-						  dep_target_name.len,
-						  dep_target_name.data);
-					return 1;
-				}
-				proj_add_dep(proj, v->tgt, dep_target_id);
-			} else {
-				if (dep_pkg->has_targets) {
-					target_t *target;
-					list_node_t j = dep_pkg->targets;
-					list_foreach(&proj->targets, j, target)
-					{
-						if (target->type == TARGET_TYPE_TST) {
-							continue;
-						}
-
-						proj_add_dep(proj, v->tgt, j);
-					}
-				}
 			}
 		}
 		break;

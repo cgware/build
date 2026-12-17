@@ -237,7 +237,7 @@ static int write_ext(fs_t *fs, strv_t cfg, strv_t entry)
 	return fs_close(fs, f) || ret;
 }
 
-static int load_config(config_fs_ctx_t *ctx, strv_t project, strv_t dir, strv_t name, int develop, alloc_t alloc)
+static int load_config(config_fs_ctx_t *ctx, strv_t project, strv_t dir, strv_t name, config_fs_mode_t mode, alloc_t alloc)
 {
 	return config_fs(&ctx->config,
 			 &ctx->tmp,
@@ -248,7 +248,7 @@ static int load_config(config_fs_ctx_t *ctx, strv_t project, strv_t dir, strv_t 
 			 project,
 			 dir,
 			 name,
-			 develop,
+			 mode,
 			 &ctx->buf,
 			 alloc,
 			 DST_NONE());
@@ -262,6 +262,81 @@ static void config_fs_ext_clone_cmd(strv_t uri, int develop, str_t *cmd)
 	load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), develop, ALLOC_STD);
 	str_cat(cmd, STRVS(ctx.proc.buf));
 	config_fs_ctx_free(&ctx);
+}
+
+TEST(config_fs_offline_cached)
+{
+	START;
+
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("app/tmp/ext/math/src")), 0);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV("app/build.cfg"), STRV("https://example.org/math.git")), 0);
+
+	EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), CONFIG_FS_OFFLINE, ALLOC_STD), 0);
+	EXPECT_EQ(ctx.config.missing.off.cnt, 0);
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
+	EXPECT_EQ(strv_eq(registry_get_pkg(&ctx.registry, 0), STRV("math")), 1);
+	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(fs_isfile(&ctx.fs, STRV("app/tmp/.gitignore")), 0);
+
+	config_fs_ctx_free(&ctx);
+	END;
+}
+
+TEST(config_fs_offline_missing)
+{
+	START;
+
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("app/src")), 0);
+	void *file;
+	EXPECT_EQ(fs_open(&ctx.fs, STRV("app/build.cfg"), "w", &file), 0);
+	EXPECT_EQ(fs_writes(&ctx.fs, file, STRV("ext:\n\"https://example.org/math.git\"\n\"https://example.org/math.git\"\n\n"
+					       "deps = [math:core, helper]\n")), 0);
+	EXPECT_EQ(fs_close(&ctx.fs, file), 0);
+
+	EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), CONFIG_FS_OFFLINE, ALLOC_STD), 0);
+	EXPECT_EQ(ctx.config.missing.off.cnt, 1);
+	EXPECT_EQ(strv_eq(strbuf_get(&ctx.config.missing, 0), STRV("math")), 1);
+	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(fs_isdir(&ctx.fs, STRV("app/tmp")), 0);
+
+	proj_t proj = {0};
+	EXPECT_PTR(proj_init(&proj, 1, 1, ALLOC_STD), &proj);
+	EXPECT_EQ(proj_cfg(&proj, &ctx.config, &ctx.schema, &ctx.registry), 0);
+	const target_t *target = proj_find_target(&proj, 0, STRV("app"), NULL);
+	EXPECT(target && !target->has_deps && target->has_unresolved);
+	if (target && target->has_unresolved) {
+		const uint *first  = list_get_at(&proj.lists, target->unresolved, 0, NULL);
+		const uint *second = list_get_at(&proj.lists, target->unresolved, 1, NULL);
+		EXPECT(first && strv_eq(proj_get_str(&proj, *first), STRV("math:core")));
+		EXPECT(second && strv_eq(proj_get_str(&proj, *second), STRV("helper")));
+	}
+
+	proj_free(&proj);
+	config_fs_ctx_free(&ctx);
+	END;
+}
+
+TEST(config_fs_offline_init_failure)
+{
+	START;
+
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(2048)];
+	test_alloc_t pool;
+	for (size_t i = 1; i <= 2; i++) {
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		alloc_t alloc = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+		pool.fail_at  = i;
+		EXPECT_EQ(load_config(&ctx, STRV_NULL, STRV_NULL, STRV("app"), CONFIG_FS_OFFLINE, alloc), 1);
+		config_fs_ctx_free(&ctx);
+		EXPECT(test_alloc_clean(&pool));
+	}
+
+	END;
 }
 
 TEST(config_fs_local_nested)
@@ -1177,6 +1252,9 @@ STEST(config_fs)
 	RUN(config_sync_plan_init_allocation_failure);
 	RUN(config_sync_plan_helpers);
 	RUN(config_fs_pkgs_queue);
+	RUN(config_fs_offline_cached);
+	RUN(config_fs_offline_missing);
+	RUN(config_fs_offline_init_failure);
 	RUN(config_fs_local_nested);
 	RUN(config_fs_local_absolute);
 	RUN(config_fs_local_missing);

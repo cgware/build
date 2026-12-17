@@ -27,6 +27,7 @@ void config_free(config_t *config)
 	arr_free(&config->vals);
 	list_free(&config->lists);
 	strvbuf_free(&config->strs);
+	strbuf_free(&config->missing);
 }
 
 int config_get_state(const config_t *config, config_state_t *state)

@@ -244,12 +244,10 @@ static int config_sync_plan_sync_local(config_sync_plan_t *queue, fs_t *fs, strv
 }
 
 static int config_sync_plan_sync_ext(config_sync_plan_t *queue, const config_sync_item_t *item, fs_t *fs, proc_t *proc, strv_t proj_path,
-				     int develop, str_t *buf)
+				     config_fs_mode_t mode, str_t *buf, strbuf_t *missing)
 {
 	strv_t uri  = config_sync_plan_get_str(queue, item->uri);
 	strv_t name = config_sync_plan_get_str(queue, item->name);
-
-	ensure_tmp(fs, proj_path);
 
 	path_t dir = {0};
 	path_init(&dir, STRV("tmp"));
@@ -262,6 +260,19 @@ static int config_sync_plan_sync_ext(config_sync_plan_t *queue, const config_syn
 	path_push(&path, STRVS(dir));
 	size_t path_len = path.len;
 
+	if (mode == CONFIG_FS_OFFLINE) {
+		if (fs_isdir(fs, STRVS(path))) {
+			return config_sync_plan_add_dir_ref(queue, STRVS(dir), item->name);
+		}
+
+		if (!strbuf_find(missing, name, NULL)) {
+			return 0;
+		}
+
+		return strbuf_add(missing, name, NULL);
+	}
+
+	ensure_tmp(fs, proj_path);
 	if (!fs_isdir(fs, STRVS(path))) {
 		fs_mkpath(fs, proj_path, STRVS(dir));
 	}
@@ -273,7 +284,7 @@ static int config_sync_plan_sync_ext(config_sync_plan_t *queue, const config_syn
 			buf->len = 0;
 			str_cat(buf, STRV("git clone "));
 			size_t uri_start = buf->len;
-			config_sync_plan_add_clone_uri(buf, uri, develop);
+			config_sync_plan_add_clone_uri(buf, uri, mode == CONFIG_FS_DEVELOP);
 			size_t uri_len = buf->len - uri_start;
 			str_cat(buf, STRV(" "));
 			str_cat(buf, STRVS(path));
@@ -292,10 +303,14 @@ static int config_sync_plan_sync_ext(config_sync_plan_t *queue, const config_syn
 }
 
 int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, registry_t *registry, fs_t *fs, proc_t *proc,
-	      strv_t proj_path, strv_t cur_path, strv_t name, int develop, str_t *buf, alloc_t alloc, dst_t dst)
+	      strv_t proj_path, strv_t cur_path, strv_t name, config_fs_mode_t mode, str_t *buf, alloc_t alloc, dst_t dst)
 {
 	if (config == NULL || tmp == NULL || schema == NULL || registry == NULL || fs == NULL) {
 		return 0;
+	}
+
+	if (mode == CONFIG_FS_OFFLINE && !config->missing.off.data && !strbuf_init(&config->missing, 4, 16, alloc)) {
+		return 1;
 	}
 
 	int ret			 = 0;
@@ -347,7 +362,7 @@ int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, re
 			ret |= config_sync_plan_sync_local(&queue, fs, proj_path, work_path, config_sync_plan_get_str(&queue, work->uri));
 			break;
 		case CONFIG_SYNC_KIND_EXT:
-			ret |= config_sync_plan_sync_ext(&queue, work, fs, proc, proj_path, develop, buf);
+			ret |= config_sync_plan_sync_ext(&queue, work, fs, proc, proj_path, mode, buf, &config->missing);
 			break;
 		default:
 			ret = 1;

@@ -6,6 +6,12 @@
 #include "proc.h"
 #include "strbuf.h"
 
+typedef enum config_fs_mode_e {
+	CONFIG_FS_DEFAULT,
+	CONFIG_FS_DEVELOP,
+	CONFIG_FS_OFFLINE,
+} config_fs_mode_t;
+
 typedef enum config_sync_kind_e {
 	CONFIG_SYNC_KIND_UNKNOWN,
 	CONFIG_SYNC_KIND_DIR,
@@ -32,6 +38,6 @@ int config_sync_plan_add_source(config_sync_plan_t *plan, strv_t parent, strv_t 
 int config_sync_plan_add_dir(config_sync_plan_t *plan, strv_t path, strv_t name);
 
 int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, registry_t *registry, fs_t *fs, proc_t *proc,
-	      strv_t proj_path, strv_t cur_path, strv_t name, int develop, str_t *buf, alloc_t alloc, dst_t dst);
+	      strv_t proj_path, strv_t cur_path, strv_t name, config_fs_mode_t mode, str_t *buf, alloc_t alloc, dst_t dst);
 
 #endif

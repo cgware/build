@@ -1,9 +1,9 @@
 #include "build_log.h"
 
+#include "cbuild_output.h"
 #include "cfs.h"
 #include "cproc.h"
 #include "ctime.h"
-#include "mem.h"
 #include "str.h"
 #include "strbuf.h"
 
@@ -63,156 +63,28 @@ dst_t build_log_dst(const build_log_t *log)
 	return DST_FILE(log->file);
 }
 
-static int show_diagnostic(strv_t line, int *diagnostic)
-{
-	// CMake and compiler errors often continue on indented lines.
-	if (strv_find(line, STRV(": warning:")) || strv_find(line, STRV(": WARNING:")) || strv_starts_with(line, STRV("CMake Warning"))) {
-		*diagnostic = 0;
-	} else if (strv_find(line, STRV("error:")) || strv_find(line, STRV(" error ")) || strv_find(line, STRV("CMake Error")) ||
-		   strv_find(line, STRV(": ERROR:")) || strv_find(line, STRV("undefined reference")) ||
-		   strv_find(line, STRV("***Failed")) || strv_find(line, STRV(": fatal:")) || strv_starts_with(line, STRV("fatal:")) ||
-		   strv_find(line, STRV("\033[0;31mFAIL ")) || strv_find(line, STRV("\033[0;31mLEAK "))) {
-		*diagnostic = 1;
-	} else if (!strv_span(line, STRV(" \t\r\n"))) {
-		*diagnostic = 0;
-	}
-
-	if (*diagnostic) {
-		dputs(DST_FILE(stderr), line);
-		cfs_flush(stderr);
-	}
-
-	return *diagnostic;
-}
-
-static strv_t progress_target(str_t *text, size_t off)
-{
-	// Makefile and Ninja CMake generators name the native target in compile progress.
-	str_replace(text, STRV("\\"), STRV("/"), NULL);
-	strv_t line	  = strv_skip(STRVS(*text), off);
-	const char *start = strv_find(line, STRV(" Building C object "));
-	if (start) {
-		strv_t rest   = strv_skip(line, (size_t)(start - line.data));
-		strv_t marker = STRV("CMakeFiles/");
-		start	      = strv_find(rest, marker);
-		if (start) {
-			rest		= strv_skip(rest, (size_t)(start - rest.data) + marker.len);
-			const char *end = strv_find(rest, STRV(".dir/"));
-			if (end) {
-				return STRVN(rest.data, (size_t)(end - rest.data));
-			}
-		}
-	}
-
-	const char *end = strv_find(line, STRV(".vcxproj -> "));
-	if (end) {
-		strv_t target;
-		strv_rsplit(STRVN(line.data, (size_t)(end - line.data)), '/', NULL, &target);
-		return target;
-	}
-
-	return STRV_NULL;
-}
-
 typedef struct command_output_s {
 	build_log_t *log;
 	str_t line;
 	strbuf_t seen;
 	build_command_t command;
 	unsigned int total;
-	int ninja_failure;
-	int saw_ninja_failure;
-	int diagnostic;
-	int reported_error;
+	cbuild_output_t parser;
 } command_output_t;
-
-// Ninja prints one FAILED block per unsuccessful edge. A new status line
-// starts the next edge, even when several jobs finished in parallel.
-static int ninja_failure_line(strv_t line, int in_failure)
-{
-	if (strv_starts_with(line, STRV("FAILED:"))) {
-		return 1;
-	}
-
-	if (!in_failure || strv_starts_with(line, STRV("ninja: build stopped:"))) {
-		return 0;
-	}
-
-	if (!strv_starts_with(line, STRV("["))) {
-		return 1;
-	}
-
-	strv_t digits = STRV("0123456789");
-	line	      = strv_skip(line, 1);
-	size_t done   = strv_span(line, digits);
-	if (!done || done == line.len || line.data[done] != '/') {
-		return 1;
-	}
-
-	line	     = strv_skip(line, done + 1);
-	size_t total = strv_span(line, digits);
-	return !(total && strv_starts_with(strv_skip(line, total), STRV("] ")));
-}
-
-static strv_t marker_target(strv_t line)
-{
-	strv_t marker = STRV("CBUILD_TARGET ");
-	if (strv_starts_with(line, marker)) {
-		strv_t target = strv_skip(line, marker.len);
-		strv_t spaces = STRV(" \t\r\n");
-		size_t len    = strv_cspan(target, spaces);
-		if (len && len + strv_span(strv_skip(target, len), spaces) == target.len) {
-			return STRVN(target.data, len);
-		}
-	}
-
-	return STRV_NULL;
-}
 
 static int handle_output_line(command_output_t *output)
 {
-	strv_t line    = STRVS(output->line);
-	strv_t spaces  = STRV(" \t");
-	strv_t content = strv_skip(line, strv_span(line, spaces));
-	// Parallel MSBuild output can prefix a line with a node number, e.g. "2>  ".
-	size_t node = strv_span(content, STRV("0123456789:"));
-	if (node && node < content.len && content.data[node] == '>') {
-		content = strv_skip(content, node + 1);
-		content = strv_skip(content, strv_span(content, spaces));
+	strv_t line = STRVS(output->line);
+	cbuild_line_t event = cbuild_parse_line(&output->parser, output->command, line);
+	if (!event.marker && (cfs_write(output->log->file, line.data, line.len) || cfs_flush(output->log->file))) {
+		return 1;
+	}
+	if (event.diagnostic) {
+		dputs(DST_FILE(stderr), line);
+		cfs_flush(stderr);
 	}
 
-	// CMake prefixes STATUS messages with "-- ".
-	strv_t name = marker_target(strv_starts_with(content, STRV("-- ")) ? strv_skip(content, 3) : content);
-	if (!name.len) {
-		if (cfs_write(output->log->file, line.data, line.len) || cfs_flush(output->log->file)) {
-			return 1;
-		}
-
-		output->ninja_failure = ninja_failure_line(line, output->ninja_failure);
-		if (output->ninja_failure) {
-			output->saw_ninja_failure = 1;
-			return 0;
-		}
-
-		// Make's exit-status summary is printed with the failure context.
-		if (strv_find(line, STRV(": ***"))) {
-			output->diagnostic = 0;
-			if (output->reported_error) {
-				dputs(DST_FILE(stderr), line);
-			}
-			return 0;
-		}
-
-		if (show_diagnostic(line, &output->diagnostic)) {
-			output->reported_error = 1;
-			return 0;
-		}
-
-		if (output->command == BUILD_COMPILE_CMAKE) {
-			name = progress_target(&output->line, (size_t)(content.data - line.data));
-		}
-	}
-
+	strv_t name = event.target;
 	if (name.len && strbuf_find(&output->seen, name, NULL)) {
 		if (strbuf_add(&output->seen, name, NULL)) {
 			return 1;
@@ -232,42 +104,9 @@ static int handle_output_line(command_output_t *output)
 	return 0;
 }
 
-static cerr_t read_make_plan(FILE *stream, void *user)
-{
-	command_output_t *output = user;
-	cerr_t status;
-	while ((status = str_readline(&output->line, stream)) == CERR_OK) {
-		// The generated Makefile emits one marker per distinct target.
-		if (marker_target(STRVS(output->line)).len) {
-			output->total++;
-		}
-	}
-
-	return status == CERR_END ? CERR_OK : status;
-}
-
-static void count_make_targets(const char *const argv[], size_t argc, command_output_t *output)
-{
-	size_t size	     = (argc + 2) * sizeof(*argv);
-	const char **preview = mem_alloc(size);
-	if (!preview) {
-		return;
-	}
-
-	mem_copy(preview, size, argv, argc * sizeof(*argv));
-	preview[argc]	  = "--dry-run";
-	preview[argc + 1] = NULL;
-	int code;
-	if (cproc_run_capture(preview, read_make_plan, output, &code) != CERR_OK || code != 0) {
-		output->total = 0;
-	}
-
-	mem_free(preview, size);
-}
-
 static int report_failure(FILE *log, const fpos_t *start, str_t *line, const command_output_t *output)
 {
-	if (output->reported_error && !output->saw_ninja_failure) {
+	if (output->parser.reported_error && !output->parser.saw_ninja_failure) {
 		return 0;
 	}
 
@@ -276,10 +115,10 @@ static int report_failure(FILE *log, const fpos_t *start, str_t *line, const com
 	}
 
 	cerr_t status;
-	if (output->saw_ninja_failure) {
+	if (output->parser.saw_ninja_failure) {
 		int in_failure = 0;
 		while ((status = str_readline(line, log)) == CERR_OK) {
-			in_failure = ninja_failure_line(STRVS(*line), in_failure);
+			in_failure = cbuild_ninja_failure(STRVS(*line), in_failure);
 			if (in_failure) {
 				dputs(DST_FILE(stderr), STRVS(*line));
 			}
@@ -357,7 +196,7 @@ int build_log_command(build_log_t *log, const char *const argv[], build_command_
 		cfs_flush(stdout);
 
 		if (command == BUILD_COMPILE_MAKE) {
-			count_make_targets(argv, argc, &output);
+			output.total = cbuild_make_count(argv, argc);
 		}
 
 		int exit_code;

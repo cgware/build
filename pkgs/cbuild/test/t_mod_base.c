@@ -145,6 +145,39 @@ TESTP(mod_base_apply_val_pkg_dep_pkg, mod_t *mod, const config_schema_t *schema)
 	END;
 }
 
+TESTP(mod_base_pkg_dep_allocation_failure, mod_t *mod, const config_schema_t *schema)
+{
+	START;
+
+	proj_t proj = {0};
+	EXPECT_PTR(proj_init(&proj, 2, 0, ALLOC_STD), &proj);
+	pkg_t *pkg = proj_add_pkg(&proj, NULL);
+	proj_set_str(&proj, pkg->strs + PKG_STR_NAME, STRV("dep"));
+	proj_add_target(&proj, 0, NULL)->type = TARGET_TYPE_LIB;
+	pkg = proj_add_pkg(&proj, NULL);
+	proj_set_str(&proj, pkg->strs + PKG_STR_NAME, STRV("app"));
+	target_t *app = proj_add_target(&proj, 1, NULL);
+
+	config_t config = {0};
+	config_init(&config, 1, ALLOC_STD);
+	config_str_list(&config, CONFIG_PKG_DEPS, 1, -1, CONFIG_ACT_SET, STRV("dep"), NULL);
+	config_val_t *val = arr_get(&config.vals, 0);
+
+	mem_oom(1);
+	int ret = mod->apply_val(mod, schema, &config, val, &proj);
+	mem_oom(0);
+	EXPECT_EQ(ret, 1);
+	EXPECT_EQ(app->has_deps, 0);
+	EXPECT_EQ(proj.deps.cnt, 0);
+	EXPECT_EQ(mod->apply_val(mod, schema, &config, val, &proj), 0);
+	EXPECT_EQ(app->has_deps, 1);
+	EXPECT_EQ(proj.deps.cnt, 1);
+
+	config_free(&config);
+	proj_free(&proj);
+	END;
+}
+
 TESTP(mod_base_apply_val_pkg_dep_tgt, mod_t *mod, const config_schema_t *schema)
 {
 	START;
@@ -530,6 +563,7 @@ STEST(mod_base)
 	RUNP(mod_base_apply_val_pkg_path, mod, &schema);
 	RUNP(mod_base_local_pkg_name_too_long, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_dep_pkg, mod, &schema);
+	RUNP(mod_base_pkg_dep_allocation_failure, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_dep_tgt, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_dep_not_test, mod, &schema);
 	RUNP(mod_base_apply_val_pkg_dep_pkg_not_found, mod, &schema);

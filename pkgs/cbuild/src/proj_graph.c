@@ -317,8 +317,13 @@ static int proj_graph_log_cycle(const proj_t *proj, uint node, uint dep, proj_gr
 	strv_t node_name = name(proj, node);
 	strv_t dep_name	 = name(proj, dep);
 
-	log_error(
-		"cbuild", "proj", NULL, "%s: cycle detected: %.*s - %.*s", msg, node_name.len, node_name.data, dep_name.len, dep_name.data);
+	log_error("cbuild.proj",
+		  "%s: cycle detected: %.*s - %.*s",
+		  msg,
+		  (int)node_name.len,
+		  node_name.data,
+		  (int)dep_name.len,
+		  dep_name.data);
 
 	return 1;
 }

@@ -314,7 +314,11 @@ static int mod_cfg_parse(mod_t *mod, fs_t *fs, strv_t path, str_t *buf, alloc_t 
 		return 1;
 	}
 
-	fs_reads(fs, path, buf);
+	if (fs_reads(fs, path, buf)) {
+		log_error("cbuild.config", "cannot read '%.*s'", (int)path.len, path.data);
+		return 1;
+	}
+
 	int ret = cfg_prs_parse(&priv->prs, STRVS(*buf), &priv->cfg, &parsed->root, dst);
 	if (ret == 0) {
 		ret |= discover_cfg_exts(parsed->cfg, parsed->root, &parsed->exts);
@@ -387,8 +391,8 @@ static int mod_cfg_config_fs(mod_t *mod, config_t *config, config_t *tmp, const 
 
 	if (fs_isfile(fs, STRVS(path))) {
 		mod_cfg_parsed_t parsed = {0};
-		ret = mod_cfg_parse(mod, fs, STRVS(path), buf, alloc, dst, &parsed) ||
-		      config_cfg_parsed(mod, config, tmp, schema, registry, plan, &parsed, cur_path, name);
+		ret			= mod_cfg_parse(mod, fs, STRVS(path), buf, alloc, dst, &parsed) ||
+					  config_cfg_parsed(mod, config, tmp, schema, registry, plan, &parsed, cur_path, name);
 		mod_cfg_parse_reset(mod, &parsed);
 	}
 
@@ -433,7 +437,10 @@ static int mod_cfg_apply_val(mod_t *mod, const config_schema_t *schema, const co
 	switch (v->op - mod->ops) {
 	case CONFIG_PKG_URI: {
 		strv_t val = strvbuf_get(&config->strs, v->args.s);
-		proj_set_uri(proj, pkg, val);
+		if (proj_set_uri(proj, pkg, val)) {
+			log_error("cbuild.config", "invalid package URI: %.*s", (int)val.len, val.data);
+			return 1;
+		}
 		break;
 	}
 	case CONFIG_PKG_INC: {
@@ -532,7 +539,7 @@ static int mod_cfg_init(mod_t *mod, uint cap, config_schema_t *config_schema, al
 	*priv	  = (mod_cfg_priv_t){.alloc = alloc};
 	mod->priv = priv;
 
-	uint first = config_schema->ops.cnt;
+	uint first		      = config_schema->ops.cnt;
 	config_schema_op_desc_t ops[] = {
 		{.name = STRV("uri"), .scope = CONFIG_SCOPE_PKG, .type = CONFIG_TYPE_STR, .priv = mod},
 		{.name = STRV("inc"), .scope = CONFIG_SCOPE_PKG, .type = CONFIG_TYPE_STR, .priv = mod},

@@ -1159,7 +1159,7 @@ TEST(gen_make_proj_test)
 		    "$(DIR_OUT_INT)$(PN)/lcov.info: $(DIR_OUT_TST_FILE)\n"
 		    "\trm -rf $(COV_PROFILE_DIR)\n"
 		    "\tmkdir -p $(COV_PROFILE_DIR)/capture\n"
-		    "\tGCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $$(cbuild_run) $(DIR_OUT_TST_FILE)\n"
+		    "\t$$(cbuild_run) env GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)\n"
 		    "ifneq ($(PKGSRC_GCDA)$(PKGDRV_GCDA),)\n"
 		    "\tfor data in $(abspath $(PKGSRC_GCDA) $(PKGDRV_GCDA)); do if [ -f \"$(COV_PROFILE_DIR)$$$$data\" ]; then "
 		    "dir=\"$(COV_PROFILE_DIR)/capture$$$${data%/*}\"; mkdir -p \"$$$$dir\" && "

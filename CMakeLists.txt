@@ -45,7 +45,10 @@ add_library(cbuild ${cbuild_src})
 target_link_libraries(cbuild PUBLIC cparse)
 target_include_directories(cbuild PUBLIC pkgs/cbuild/include)
 
-file(GLOB_RECURSE build_src pkgs/build/src/*.h pkgs/build/src/*.c ${CMAKE_SOURCE_DIR}/pkgs/cbuild/drivers/*.c)
+file(GLOB_RECURSE cbuild_drivers ${CMAKE_SOURCE_DIR}/pkgs/cbuild/drivers/*.c)
+target_sources(cbuild INTERFACE ${cbuild_drivers})
+
+file(GLOB_RECURSE build_src pkgs/build/src/*.h pkgs/build/src/*.c)
 add_executable(build ${build_src})
 target_link_libraries(build cbuild)
 set_target_properties(build PROPERTIES

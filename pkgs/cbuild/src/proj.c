@@ -33,6 +33,7 @@ void proj_free(proj_t *proj)
 	list_free(&proj->targets);
 	arr_free(&proj->pkgs);
 	strbuf_free(&proj->strs);
+	strbuf_free(&proj->missing);
 }
 
 pkg_t *proj_add_pkg(proj_t *proj, uint *id)
@@ -146,7 +147,8 @@ target_t *proj_add_target(proj_t *proj, uint pkg, list_node_t *id)
 	target->pkg	 = pkg;
 	target->out_type = TARGET_TGT_TYPE_UNKNOWN;
 
-	target->has_incs_priv = 0;
+	target->has_incs_priv  = 0;
+	target->has_unresolved = 0;
 
 	id ? *id = tmp : (uint)0;
 
@@ -250,42 +252,44 @@ int proj_add_dep(proj_t *proj, uint target, uint dep)
 	return 0;
 }
 
-int proj_add_inc_priv(proj_t *proj, uint tgt, strv_t inc)
+static int add_target_str(proj_t *proj, list_node_t *head, int *has_list, strv_t value)
 {
-	if (proj == NULL) {
-		return 1;
-	}
-
-	target_t *t = proj_get_target(proj, tgt);
-	if (t == NULL) {
-		log_error("cbuild", "proj", NULL, "failed to add private include");
-		return 1;
-	}
-
 	uint strs_cnt;
-	if (strbuf_add(&proj->strs, inc, &strs_cnt)) {
-		log_error("cbuild", "proj", NULL, "failed to add private include");
+	if (strbuf_add(&proj->strs, value, &strs_cnt)) {
+		log_error("cbuild", "proj", NULL, "failed to add target string");
 		return 1;
 	}
 
 	list_node_t node;
 	uint *data = list_node(&proj->lists, &node);
 	if (data == NULL) {
-		log_error("cbuild", "proj", NULL, "failed to add private include");
+		log_error("cbuild", "proj", NULL, "failed to add target string");
 		strbuf_reset(&proj->strs, strs_cnt);
 		return 1;
 	}
 
 	*data = strs_cnt;
 
-	if (t->has_incs_priv) {
-		list_app(&proj->lists, t->incs_priv, node);
+	if (*has_list) {
+		list_app(&proj->lists, *head, node);
 	} else {
-		t->incs_priv	 = node;
-		t->has_incs_priv = 1;
+		*head	  = node;
+		*has_list = 1;
 	}
 
 	return 0;
+}
+
+int proj_add_inc_priv(proj_t *proj, uint tgt, strv_t inc)
+{
+	target_t *t = proj_get_target(proj, tgt);
+	return !t || add_target_str(proj, &t->incs_priv, &t->has_incs_priv, inc);
+}
+
+int proj_add_unresolved(proj_t *proj, uint tgt, strv_t name)
+{
+	target_t *t = proj_get_target(proj, tgt);
+	return !t || add_target_str(proj, &t->unresolved, &t->has_unresolved, name);
 }
 
 static const char *target_type_str[] = {

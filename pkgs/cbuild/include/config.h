@@ -4,6 +4,7 @@
 #include "config_schema.h"
 #include "list.h"
 #include "registry.h"
+#include "strbuf.h"
 
 typedef enum config_action_e {
 	CONFIG_ACT_UNKNOWN,
@@ -30,6 +31,7 @@ typedef struct config_s {
 	arr_t vals;
 	list_t lists;
 	strvbuf_t strs;
+	strbuf_t missing;
 	int prio;
 } config_t;
 

@@ -43,6 +43,8 @@ typedef struct target_s {
 	target_out_type_t out_type;
 	list_node_t incs_priv;
 	int has_incs_priv;
+	list_node_t unresolved;
+	int has_unresolved;
 } target_t;
 
 typedef enum pkg_uri_proto_e {
@@ -85,6 +87,7 @@ typedef struct pkg_s {
 
 typedef struct proj_s {
 	strbuf_t strs;
+	strbuf_t missing;
 	arr_t pkgs;
 	list_t targets;
 	list_t deps;
@@ -109,6 +112,7 @@ strv_t proj_get_str(const proj_t *proj, uint id);
 
 int proj_add_dep(proj_t *proj, uint target, uint dep);
 
+int proj_add_unresolved(proj_t *proj, uint target, strv_t name);
 int proj_add_inc_priv(proj_t *proj, uint target, strv_t inc);
 
 size_t proj_print(const proj_t *proj, dst_t dst);

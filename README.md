@@ -2,3 +2,87 @@
 
 [![Coverage Status](https://coveralls.io/repos/github/cgware/build/badge.svg)](https://coveralls.io/github/cgware/build)
 [![build](https://github.com/cgware/build/actions/workflows/build.yml/badge.svg)](https://github.com/cgware/build/actions/workflows/build.yml)
+
+## Inspect a project offline
+
+Run these commands from the project root, or append `-p <directory>`.
+They read project files, local dependencies and existing checkouts under
+`tmp/ext`. They never fetch dependencies, run build commands, generate files
+or open build logs. Use a Release binary on a read-only filesystem. GCC
+coverage instrumentation in Debug builds can write `.gcda` counters on exit.
+
+| Command | Result |
+| --- | --- |
+| `build inspect --json` | Print one JSON document. Omit `--json` for text. |
+| `build targets` | List one `package:target` per line. |
+| `build deps --tree` | Show shared dependencies once per tree walk. Omit `--tree` for direct edges. |
+| `build explain cbuild:test` | Show the target's sources, direct dependencies, output and any direct dependents. |
+| `build validate` | Check project loading, dependency resolution, target types and cycles. |
+| `build doctor` | Validate and look for local tools on `PATH` without executing them. |
+
+Use `-a x64 -c Release` to preview a different output path. The defaults are
+`host` and `Debug`. Output paths describe expected artifacts, which may not
+exist yet. Targets without a standalone artifact have a null `output`.
+
+For example, to select a test target from the JSON report, run
+
+```sh
+build inspect --json | jq '.targets[] | select(.package == "cbuild" and .target == "test")'
+```
+
+```json
+{
+  "package": "cbuild",
+  "target": "test",
+  "type": "test",
+  "sources": ["pkgs/cbuild/test"],
+  "dependencies": ["cbuild:cbuild", "cbuild:drivers", "cparse:cparse", "ctest:ctest", "cutils:cutils"],
+  "output": "bin/host-Debug/test/cbuild"
+}
+```
+
+The document contains `project`, `architecture`, `configuration`, `missing` and
+`targets`. When a remote checkout is missing, inspection still reports the
+available targets. Check `missing` for checkout names and each target's
+optional `unresolved` array for references that could not be resolved.
+Both `validate` and `doctor` exit nonzero for incomplete projects. Diagnostics
+go to standard error.
+
+## Using cbuild from C
+
+Link the `cbuild` target to use the project model and its registered drivers.
+For example, an editor can write the same JSON as `build inspect --json` to
+a file or buffer using an initialized filesystem and a `dst_t` destination.
+
+```c
+#include "cbuild.h"
+#include "proj_view.h"
+
+int inspect_json(fs_t *fs, strv_t directory, dst_t output, dst_t errors)
+{
+    proj_t project;
+    if (proj_load(&project, fs, directory, CONFIG_FS_OFFLINE, ALLOC_STD, DST_NONE(), errors)) {
+        return 1;
+    }
+
+    cbuild_options_t opts = cbuild_defaults();
+    proj_view_t view;
+    int status = proj_view_init(&view, &project, opts.arch, opts.config, errors);
+    if (!status) {
+        status = proj_view_json(&view, output);
+        proj_view_free(&view);
+    }
+    proj_free(&project);
+    return status;
+}
+```
+
+Use `proj_view_find` for direct and reverse dependencies, `proj_view_walk`
+for a dependency tree, and `proj_validate` to require a complete project.
+A view borrows the project and the architecture and configuration strings.
+Load projects sequentially because the configuration modules share a registry.
+
+For builds, select a driver with `gen_find_param`. Call `cbuild_generate` to
+write build files and `cbuild_compile` to pass each command to your own runner.
+The runner receives a null-terminated argument vector valid for the duration
+of the call. A nonzero return stops the build.

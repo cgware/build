@@ -1,6 +1,7 @@
 #ifndef BUILD_LOG_H
 #define BUILD_LOG_H
 
+#include "cbuild.h"
 #include "ctime.h"
 #include "dst.h"
 #include "platform.h"
@@ -9,12 +10,6 @@ typedef struct build_log_s {
 	char path[C_MAX_PATH + CTIME_BUF_SIZE + 1];
 	void *file;
 } build_log_t;
-
-typedef enum build_command_e {
-	BUILD_CONFIGURE_CMAKE,
-	BUILD_COMPILE_CMAKE,
-	BUILD_COMPILE_MAKE,
-} build_command_t;
 
 int build_log_prefix(char *prefix, size_t size, strv_t project);
 int build_log_open(build_log_t *log, const char *prefix, const char *name);

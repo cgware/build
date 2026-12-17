@@ -122,28 +122,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-multilib lcov
 
-      - name: Check CLI errors and incremental rebuilds
-        if: runner.os == 'Linux' && matrix.arch == 'x64'
-        run: |
-          cli="$PWD/bin/x64-Release/bin/build"
-          for generator in M C; do
-            cd "$(mktemp -d)"
-            mkdir -p demo/src
-            echo 'deps = [' > demo/build.cfg
-            if "$cli" -p demo -g "$generator" -S; then
-              echo "Invalid configuration was accepted" >&2
-              exit 1
-            fi
-            test ! -e demo/tmp/build/Makefile
-            test ! -e demo/tmp/build/CMakeLists.txt
-
-            : > demo/build.cfg
-            for version in first second; do
-              printf '#include <stdio.h>\nint main(void) { puts("%s"); return 0; }\n' "$version" > demo/src/main.c
-              "$cli" -p demo -g "$generator" -O 0
-              test "$(demo/bin/host-Debug/bin/demo)" = "$version"
-            done
-          done
+      - name: Test release CLI
+        if: matrix.arch == 'x64'
+        run: >-
+          ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/test-cli.py
+          ./bin/x64-Release/bin/build${{ runner.os == 'Windows' && '.exe' || '' }}
 
       - name: Test Linux examples
         if: runner.os == 'Linux'
@@ -170,13 +153,23 @@ jobs:
 
       - *bootstrap-permissions
 
-      - name: Install LCOV
+      - name: Install coverage and CLI test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y lcov
+          sudo apt-get install -y lcov ninja-build
 
-      - name: Collect coverage
-        run: ./bin/bootstrap/build -g M -a host -c Debug -t cov -O 0
+      - name: Build CLI and collect library coverage
+        run: ./bin/bootstrap/build -g M -a host -c Debug -t "all cov" -O 0
+
+      - name: Collect CLI coverage and merge library hits
+        run: |
+          python3 scripts/test-cli.py ./bin/host-Debug/bin/build
+          lcov --capture --directory bin/host-Debug/int/build/src --output-file bin/host-Debug/int/build/lcov.info
+          lcov --capture --directory bin/host-Debug/int/cbuild/src --directory bin/host-Debug/drivers/cbuild \
+            --output-file "$RUNNER_TEMP/cbuild-cli.info"
+          lcov --add-tracefile bin/host-Debug/int/cbuild/lcov.info --add-tracefile "$RUNNER_TEMP/cbuild-cli.info" \
+            --output-file "$RUNNER_TEMP/cbuild.info"
+          mv "$RUNNER_TEMP/cbuild.info" bin/host-Debug/int/cbuild/lcov.info
 
       - name: Publish coverage
         uses: coverallsapp/github-action@v2
@@ -214,7 +207,9 @@ jobs:
 
       - name: Exercise the instrumented CLI
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: ./bin/host-Sanitize/bin/build -p examples/20_local_extern -g M -O 0
+        run: |
+          python3 scripts/test-cli.py ./bin/host-Sanitize/bin/build
+          ./bin/host-Sanitize/bin/build -p examples/20_local_extern -g M -O 0
 
   release:
     needs: [coverage, sanitize, test]

@@ -112,7 +112,9 @@ vars_t *vars_init(vars_t *vars)
 		vars->vars[i].name = s_vars[i].name;
 		vars->vars[i].val  = s_vars[i].val;
 		vars->vars[i].deps = 0;
+	}
 
+	for (uint i = 0; i < __VARS_CNT; i++) {
 		for (size_t s = 0; vars->vars[i].val.len >= MIN_VAR_NAME_LEN + 3 && s <= vars->vars[i].val.len - MIN_VAR_NAME_LEN - 3;
 		     s++) {
 			var_name_t v = get_var(vars, vars->vars[i].val, s);

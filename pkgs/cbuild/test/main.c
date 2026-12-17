@@ -1,6 +1,7 @@
 #include "mem.h"
 #include "test.h"
 
+STEST(build_api);
 STEST(config);
 STEST(config_fs);
 STEST(config_schema);
@@ -21,12 +22,14 @@ STEST(proj_cfg);
 STEST(proj_gen);
 STEST(proj_graph);
 STEST(proj_utils);
+STEST(proj_view);
 STEST(registry);
 STEST(vars);
 
 TEST(cbuild)
 {
 	SSTART;
+	RUN(build_api);
 	RUN(config);
 	RUN(config_fs);
 	RUN(config_schema);
@@ -47,6 +50,7 @@ TEST(cbuild)
 	RUN(proj_gen);
 	RUN(proj_graph);
 	RUN(proj_utils);
+	RUN(proj_view);
 	RUN(registry);
 	RUN(vars);
 	SEND;

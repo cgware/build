@@ -1315,7 +1315,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_act(&make, def_lcov, act);
 		make_cmd(&make, MCMD(STRV("mkdir -p $(COV_PROFILE_DIR)/capture")), &act);
 		make_rule_add_act(&make, def_lcov, act);
-		make_cmd(&make, MCMD(STRV("GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $$(cbuild_run) $(DIR_OUT_TST_FILE)")), &act);
+		make_cmd(&make, MCMD(STRV("$$(cbuild_run) env GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)")), &act);
 		make_rule_add_act(&make, def_lcov, act);
 
 		make_ifneq(&make, MSTR(STRV("$(PKGSRC_GCDA)$(PKGDRV_GCDA)")), MSTR(STRV_NULL), &if_gcda);

@@ -1,6 +1,7 @@
 #include "mod.h"
 
 #include "log.h"
+#include "mem.h"
 #include "mod_base.h"
 #include "path.h"
 #include "test.h"
@@ -883,6 +884,37 @@ TESTP(mod_cfg_config_fs_invalid, mod_t *mod, const config_schema_t *schema)
 	END;
 }
 
+TESTP(mod_cfg_read_failure, mod_t *mod, const config_schema_t *schema)
+{
+	START;
+
+	mod_cfg_ctx_t ctx = {0};
+	mod_cfg_ctx_init(&ctx);
+	write_build_cfg(&ctx.fs, STRV_NULL, STRV("deps = [dep]\n"));
+	config_sync_plan_t plan = {0};
+	EXPECT_PTR(config_sync_plan_init(&plan, 1, ALLOC_STD), &plan);
+
+	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(256)];
+	test_alloc_t pool;
+	alloc_t alloc = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	ctx.buf = strz(1);
+	mem_oom(1);
+	int ret = mod->config_fs(mod, &ctx.config, &ctx.tmp, schema, &ctx.registry, &plan, &ctx.fs, STRV_NULL, STRV_NULL,
+				 STRV("app"), &ctx.buf, alloc, DST_NONE());
+	mem_oom(0);
+	EXPECT_EQ(ret, 1);
+	EXPECT(test_alloc_clean(&pool));
+	EXPECT_EQ(ctx.config.vals.cnt, 0);
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
+	EXPECT_EQ(run_build_cfg(mod, &ctx, schema, &plan, STRV_NULL, STRV("app"), DST_NONE()), 0);
+	EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
+
+	str_free(&ctx.buf);
+	config_sync_plan_free(&plan);
+	mod_cfg_ctx_free(&ctx);
+	END;
+}
+
 TESTP(mod_cfg_config_fs_null_priv, mod_t *mod, const config_schema_t *schema)
 {
 	START;
@@ -1012,6 +1044,26 @@ TESTP(mod_cfg_apply_val_pkg_uri, mod_t *mod, const config_schema_t *schema)
 	config_free(&config);
 	proj_free(&proj);
 
+	END;
+}
+
+TESTP(mod_cfg_apply_invalid_uri, mod_t *mod, const config_schema_t *schema)
+{
+	START;
+
+	proj_t proj = {0};
+	proj_init(&proj, 1, 0, ALLOC_STD);
+	proj_add_pkg(&proj, NULL);
+	config_t config = {0};
+	config_init(&config, 1, ALLOC_STD);
+	config_str(&config, mod->ops + CONFIG_PKG_URI, 0, -1, CONFIG_ACT_SET, STRV("missing-protocol.zip"));
+
+	log_set_quiet(0, 1);
+	EXPECT_EQ(mod->apply_val(mod, schema, &config, arr_get(&config.vals, 0), &proj), 1);
+	log_set_quiet(0, 0);
+
+	config_free(&config);
+	proj_free(&proj);
 	END;
 }
 
@@ -1307,11 +1359,13 @@ STEST(mod_cfg)
 	RUNP(config_cfg_ext_allocation_failure, mod, &schema);
 	RUNP(mod_cfg_config_fs, mod, &schema);
 	RUNP(mod_cfg_config_fs_invalid, mod, &schema);
+	RUNP(mod_cfg_read_failure, mod, &schema);
 	RUNP(mod_cfg_config_fs_null_priv, mod, &schema);
 	RUNP(mod_cfg_config_fs_null_buf, mod, &schema);
 	RUNP(mod_cfg_config_fs_null_config, mod, &schema);
 	RUNP(mod_cfg_apply_val, mod, &schema);
 	RUNP(mod_cfg_apply_val_pkg_uri, mod, &schema);
+	RUNP(mod_cfg_apply_invalid_uri, mod, &schema);
 	RUNP(mod_cfg_apply_val_pkg_inc, mod, &schema);
 	RUNP(mod_cfg_apply_val_tgt_prep, mod, &schema);
 	RUNP(mod_cfg_apply_val_tgt_conf, mod, &schema);
