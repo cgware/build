@@ -8,8 +8,8 @@
 Run these commands from the project root, or append `-p <directory>`.
 They read project files, local dependencies and existing checkouts under
 `tmp/ext`. They never fetch dependencies, run build commands, generate files
-or open build logs. Use a Release binary on a read-only filesystem. GCC
-coverage instrumentation in Debug builds can write `.gcda` counters on exit.
+or open build logs. Both Debug and Release binaries can inspect a project
+on a read-only filesystem.
 
 | Command | Result |
 | --- | --- |
@@ -47,6 +47,19 @@ available targets. Check `missing` for checkout names and each target's
 optional `unresolved` array for references that could not be resolved.
 Both `validate` and `doctor` exit nonzero for incomplete projects. Diagnostics
 go to standard error.
+
+## Collect coverage
+
+With GCC, LCOV and genhtml installed, run `build -t cov -O 0` to generate
+`tmp/report/cov/index.html` without opening a browser. Make and CMake
+automatically build the tests and their dependencies in the separate
+`Coverage` configuration. For the host architecture, the instrumented
+binaries go in `bin/host-Coverage/`. Debug and Release stay uninstrumented.
+
+Use `build -c Coverage -t "all cov" -O 0` to instrument application binaries
+as well. When rebuilding this project, run the build from the bootstrap,
+Debug or Release CLI so the running process never writes counters for an
+older version of itself.
 
 ## Using cbuild from C
 

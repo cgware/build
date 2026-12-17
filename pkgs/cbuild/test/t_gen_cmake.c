@@ -29,6 +29,29 @@
 	"endif()\n"                                                                                                                        \
 	"]=])\n"
 
+#define EXPECTED_COVERAGE_BUILD                                                                                                            \
+	"\tif(_arch_count GREATER 0 AND _config_count GREATER 0 AND NOT CONFIGS STREQUAL \"Coverage\")\n"                                  \
+	"\t\tset(coverage_dir \"${CMAKE_BINARY_DIR}/coverage\")\n"                                                                         \
+	"\t\tadd_custom_target(cov\n"                                                                                                      \
+	"\t\t\tCOMMAND ${CMAKE_COMMAND} -S \"${CMAKE_SOURCE_DIR}\" -B \"${coverage_dir}\" -G \"${CMAKE_GENERATOR}\"\n"                     \
+	"\t\t\t\t\"-DARCHS=${ARCHS}\" -DCONFIGS=Coverage -DOPEN=${OPEN}\n"                                                                 \
+	"\t\t\tCOMMAND ${CMAKE_COMMAND} --build \"${coverage_dir}\" --config Coverage --target cov\n"                                      \
+	"\t\t\tUSES_TERMINAL VERBATIM\n"                                                                                                   \
+	"\t\t)\n"                                                                                                                          \
+	"\t\treturn()\n"                                                                                                                   \
+	"\tendif()\n"
+
+#define EXPECTED_EXTERNAL_BUILD                                                                                                            \
+	"string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"                                                       \
+	"string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"                                                   \
+	"string(REPLACE \"$<CONFIG>\" \"Coverage\" TGT_BUILD_COVERAGE \"${TGT_BUILD}\")\n"                                                 \
+	"file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\" \"${TGT_BUILD_COVERAGE}\")\n"
+
+#define EXPECTED_EXTERNAL_OUTPUT                                                                                                           \
+	"string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"                                         \
+	"string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"                                     \
+	"string(REPLACE \"$<CONFIG>\" \"Coverage\" DIR_OUT_EXT_FILE_COVERAGE \"${DIR_OUT_EXT_FILE}\")\n"
+
 typedef struct fail_after_s {
 	uint cnt;
 	uint fail;
@@ -62,7 +85,7 @@ TEST(gen_cmake_proj_build_dir)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_build_dir(&com, STRV("C")), 0);
 
-	char buf[5120] = {0};
+	char buf[6144] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("tmp/build/CMakeLists.txt"), &tmp);
@@ -117,6 +140,12 @@ TEST(gen_cmake_proj_build_dir)
 
 	EXPECT_STRN(tmp.data + 1093,
 		    "enable_testing()\n"
+		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
+		    "\tendif()\n"
+		    "endif()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
@@ -194,9 +223,13 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\tendif()\n"
 		    "\tendif()\n"
 		    "endif()\n"
-		    "\n"
+		    "\n",
+		    2406);
+
+	EXPECT_STRN(tmp.data + 3499,
 		    "" EXPECTED_TEST_TARGET ""
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "" EXPECTED_COVERAGE_BUILD ""
 		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
 		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
 		    "if(counters)\n"
@@ -221,7 +254,7 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 1093);
+		    tmp.len - 3499);
 
 	t_gen_free(&com);
 
@@ -235,7 +268,7 @@ TEST(gen_cmake_proj_empty)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_empty(&com, STRV("C")), 0);
 
-	char buf[5120] = {0};
+	char buf[6144] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -290,6 +323,12 @@ TEST(gen_cmake_proj_empty)
 
 	EXPECT_STRN(tmp.data + 1087,
 		    "enable_testing()\n"
+		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
+		    "\tendif()\n"
+		    "endif()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
@@ -367,9 +406,13 @@ TEST(gen_cmake_proj_empty)
 		    "\t\tendif()\n"
 		    "\tendif()\n"
 		    "endif()\n"
-		    "\n"
+		    "\n",
+		    2406);
+
+	EXPECT_STRN(tmp.data + 3493,
 		    "" EXPECTED_TEST_TARGET ""
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "" EXPECTED_COVERAGE_BUILD ""
 		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
 		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
 		    "if(counters)\n"
@@ -394,7 +437,7 @@ TEST(gen_cmake_proj_empty)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 1087);
+		    tmp.len - 3493);
 
 	t_gen_free(&com);
 
@@ -408,7 +451,7 @@ TEST(gen_cmake_proj_name)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_name(&com, STRV("C")), 0);
 
-	char buf[5120] = {0};
+	char buf[6144] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -463,6 +506,12 @@ TEST(gen_cmake_proj_name)
 
 	EXPECT_STRN(tmp.data + 1091,
 		    "enable_testing()\n"
+		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
+		    "\tendif()\n"
+		    "endif()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
@@ -540,9 +589,13 @@ TEST(gen_cmake_proj_name)
 		    "\t\tendif()\n"
 		    "\tendif()\n"
 		    "endif()\n"
-		    "\n"
+		    "\n",
+		    2406);
+
+	EXPECT_STRN(tmp.data + 3497,
 		    "" EXPECTED_TEST_TARGET ""
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "" EXPECTED_COVERAGE_BUILD ""
 		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
 		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
 		    "if(counters)\n"
@@ -567,7 +620,7 @@ TEST(gen_cmake_proj_name)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 1091);
+		    tmp.len - 3497);
 
 	t_gen_free(&com);
 
@@ -581,7 +634,7 @@ TEST(gen_cmake_proj_unknown)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_unknown(&com, STRV("C")), 0);
 
-	char buf[7168] = {0};
+	char buf[8192] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -636,6 +689,12 @@ TEST(gen_cmake_proj_unknown)
 
 	EXPECT_STRN(tmp.data + 1087,
 		    "enable_testing()\n"
+		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
+		    "\tif(is_multi_config)\n"
+		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
+		    "\tendif()\n"
+		    "endif()\n"
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
@@ -720,9 +779,9 @@ TEST(gen_cmake_proj_unknown)
 		    "]=])\n"
 		    "\n"
 		    "\tinclude(pkg.cmake)\n",
-		    2443);
+		    2640);
 
-	EXPECT_STRN(tmp.data + 3530,
+	EXPECT_STRN(tmp.data + 3727,
 		    "\tif(cbuild_tests)\n"
 		    "\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests.cmake\")\n"
 		    "\t\tset_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES \"${test_file}\")\n"
@@ -755,6 +814,7 @@ TEST(gen_cmake_proj_unknown)
 		    "\n"
 		    "" EXPECTED_TEST_TARGET ""
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		    "" EXPECTED_COVERAGE_BUILD ""
 		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
 		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
 		    "if(counters)\n"
@@ -779,7 +839,7 @@ TEST(gen_cmake_proj_unknown)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 3530);
+		    tmp.len - 3727);
 
 	fs_reads(&com.fs, STRV("pkg.cmake"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -828,20 +888,13 @@ TEST(gen_cmake_proj_exe)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -877,20 +930,13 @@ TEST(gen_cmake_proj_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -958,9 +1004,7 @@ TEST(gen_cmake_proj_ext)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "if(NOT EXISTS ${DIR_TMP_DL}${PKG_URI_FILE})\n"
 		    "\tfile(DOWNLOAD ${PKG_URI} ${DIR_TMP_DL}${PKG_URI_FILE}\n"
 		    "\t\tSHOW_PROGRESS\n"
@@ -978,12 +1022,12 @@ TEST(gen_cmake_proj_ext)
 		    "\tWORKING_DIRECTORY ${TGT_BUILD}\n"
 		    ")\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1020,14 +1064,6 @@ TEST(gen_cmake_proj_test)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
@@ -1036,6 +1072,7 @@ TEST(gen_cmake_proj_test)
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1096,20 +1133,13 @@ TEST(gen_cmake_pkg_exe)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}src/${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY ${DIR_PROJ}bin/${ARCH}-Debug/bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG ${DIR_PROJ}bin/${ARCH}-Debug/bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE ${DIR_PROJ}bin/${ARCH}-Release/bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE ${DIR_PROJ}bin/${ARCH}-Coverage/bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1146,20 +1176,13 @@ TEST(gen_cmake_pkg_exe_inc_priv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}src)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1195,20 +1218,13 @@ TEST(gen_cmake_pkg_exe_out)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1244,14 +1260,6 @@ TEST(gen_cmake_pkg_exe_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE _lib)\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -1259,6 +1267,7 @@ TEST(gen_cmake_pkg_exe_lib)
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"lib\")\n"
 		    "set(TGT_OUT ${DIR_OUT_LIB})\n"
@@ -1270,20 +1279,13 @@ TEST(gen_cmake_pkg_exe_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1320,14 +1322,6 @@ TEST(gen_cmake_pkg_exe_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_drv>)\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE $<TARGET_PROPERTY:_drv,INTERFACE_INCLUDE_DIRECTORIES>)\n"
 		    "" EXPECTED_PRE_LINK ""
@@ -1336,6 +1330,7 @@ TEST(gen_cmake_pkg_exe_drv)
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"drv\")\n"
 		    "\n"
@@ -1345,14 +1340,6 @@ TEST(gen_cmake_pkg_exe_drv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1419,14 +1406,6 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE _lib)\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_drv1> $<TARGET_OBJECTS:_drv2>)\n"
 		    "" EXPECTED_PRE_LINK ""
@@ -1435,6 +1414,7 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"drv1\")\n"
 		    "\n"
@@ -1443,14 +1423,6 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _drv2)\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1462,14 +1434,6 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _lib)\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1483,20 +1447,13 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1580,20 +1537,13 @@ TEST(gen_cmake_pkg_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}src/${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY ${DIR_PROJ}bin/${ARCH}-Debug/lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG ${DIR_PROJ}bin/${ARCH}-Debug/lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE ${DIR_PROJ}bin/${ARCH}-Release/lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE ${DIR_PROJ}bin/${ARCH}-Coverage/lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1631,20 +1581,13 @@ TEST(gen_cmake_pkg_lib_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1700,20 +1643,13 @@ TEST(gen_cmake_pkg_lib_src_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1751,20 +1687,13 @@ TEST(gen_cmake_pkg_lib_inc_priv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}src)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1801,20 +1730,13 @@ TEST(gen_cmake_pkg_lib_out)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1851,14 +1773,6 @@ TEST(gen_cmake_pkg_lib_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _drv)\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -1866,6 +1780,7 @@ TEST(gen_cmake_pkg_lib_drv)
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"drv\")\n"
@@ -1876,14 +1791,6 @@ TEST(gen_cmake_pkg_lib_drv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1919,14 +1826,6 @@ TEST(gen_cmake_pkg_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}drivers/${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1963,14 +1862,6 @@ TEST(gen_cmake_pkg_drv_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2007,14 +1898,6 @@ TEST(gen_cmake_pkg_drv_inc_priv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}drivers)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2051,14 +1934,6 @@ TEST(gen_cmake_pkg_drv_out)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2097,20 +1972,13 @@ TEST(gen_cmake_pkg_drv_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"drv\")\n"
@@ -2120,14 +1988,6 @@ TEST(gen_cmake_pkg_drv_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _lib)\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2166,14 +2026,6 @@ TEST(gen_cmake_pkg_test)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}test/${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
@@ -2182,6 +2034,7 @@ TEST(gen_cmake_pkg_test)
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2218,14 +2071,6 @@ TEST(gen_cmake_pkg_test_inc_priv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}test)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
@@ -2234,6 +2079,7 @@ TEST(gen_cmake_pkg_test_inc_priv)
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2269,14 +2115,6 @@ TEST(gen_cmake_pkg_test_out)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
@@ -2285,6 +2123,7 @@ TEST(gen_cmake_pkg_test_out)
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2321,20 +2160,13 @@ TEST(gen_cmake_pkg_test_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"test\")\n"
@@ -2346,14 +2178,6 @@ TEST(gen_cmake_pkg_test_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE _lib)\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
@@ -2363,6 +2187,7 @@ TEST(gen_cmake_pkg_test_lib)
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2398,14 +2223,6 @@ TEST(gen_cmake_pkg_test_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_>)\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
@@ -2415,6 +2232,7 @@ TEST(gen_cmake_pkg_test_drv)
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n"
 		    "set(TN \"\")\n"
 		    "\n"
@@ -2423,14 +2241,6 @@ TEST(gen_cmake_pkg_test_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2485,14 +2295,6 @@ TEST(gen_cmake_pkg_test_drv_inc)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_>)\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE $<TARGET_PROPERTY:_,INTERFACE_INCLUDE_DIRECTORIES>)\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
@@ -2503,6 +2305,7 @@ TEST(gen_cmake_pkg_test_drv_inc)
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n"
 		    "set(TN \"\")\n"
 		    "\n"
@@ -2512,14 +2315,6 @@ TEST(gen_cmake_pkg_test_drv_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2557,20 +2352,13 @@ TEST(gen_cmake_pkg_multi)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2591,20 +2379,13 @@ TEST(gen_cmake_pkg_multi)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2640,20 +2421,13 @@ TEST(gen_cmake_pkg_depends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2675,14 +2449,6 @@ TEST(gen_cmake_pkg_depends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE lib_)\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2690,6 +2456,7 @@ TEST(gen_cmake_pkg_depends)
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2725,20 +2492,13 @@ TEST(gen_cmake_pkg_rdepends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2760,14 +2520,6 @@ TEST(gen_cmake_pkg_rdepends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC base_)\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2775,6 +2527,7 @@ TEST(gen_cmake_pkg_rdepends)
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2796,14 +2549,6 @@ TEST(gen_cmake_pkg_rdepends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC base_)\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2811,6 +2556,7 @@ TEST(gen_cmake_pkg_rdepends)
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2832,14 +2578,6 @@ TEST(gen_cmake_pkg_rdepends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE lib1_ lib2_)\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2847,6 +2585,7 @@ TEST(gen_cmake_pkg_rdepends)
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2885,9 +2624,7 @@ TEST(gen_cmake_pkg_ext_unknown)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -2899,12 +2636,12 @@ TEST(gen_cmake_pkg_ext_unknown)
 		    "\tWORKING_DIRECTORY ${TGT_BUILD}\n"
 		    ")\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2956,9 +2693,7 @@ TEST(gen_cmake_pkg_ext_uri)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "if(NOT EXISTS ${DIR_TMP_DL}${PKG_URI_FILE})\n"
 		    "\tfile(DOWNLOAD ${PKG_URI} ${DIR_TMP_DL}${PKG_URI_FILE}\n"
 		    "\t\tSHOW_PROGRESS\n"
@@ -2976,12 +2711,12 @@ TEST(gen_cmake_pkg_ext_uri)
 		    "\tWORKING_DIRECTORY ${TGT_BUILD}\n"
 		    ")\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3021,9 +2756,7 @@ TEST(gen_cmake_pkg_ext_cmd)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -3035,12 +2768,12 @@ TEST(gen_cmake_pkg_ext_cmd)
 		    "\tWORKING_DIRECTORY ${TGT_BUILD}\n"
 		    ")\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3080,9 +2813,7 @@ TEST(gen_cmake_pkg_ext_out)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -3095,12 +2826,12 @@ TEST(gen_cmake_pkg_ext_out)
 		    ")\n"
 		    "add_library(${PN}_${TN} STATIC IMPORTED)\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3140,9 +2871,7 @@ TEST(gen_cmake_pkg_ext_inc)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -3155,12 +2884,12 @@ TEST(gen_cmake_pkg_ext_inc)
 		    ")\n"
 		    "add_library(${PN}_${TN} STATIC IMPORTED)\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tINTERFACE_INCLUDE_DIRECTORIES ${DIR_TMP_EXT_PKG_SRC_ROOT}include\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -3201,9 +2930,7 @@ TEST(gen_cmake_pkg_ext_lib)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -3216,12 +2943,12 @@ TEST(gen_cmake_pkg_ext_lib)
 		    ")\n"
 		    "add_library(${PN}_${TN} STATIC IMPORTED)\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3261,9 +2988,7 @@ TEST(gen_cmake_pkg_ext_exe)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -3276,12 +3001,12 @@ TEST(gen_cmake_pkg_ext_exe)
 		    ")\n"
 		    "add_executable(${PN}_${TN} IMPORTED)\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3333,9 +3058,7 @@ TEST(gen_cmake_pkg_ext_zip)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "if(NOT EXISTS ${DIR_TMP_DL}${PKG_URI_FILE})\n"
 		    "\tfile(DOWNLOAD ${PKG_URI} ${DIR_TMP_DL}${PKG_URI_FILE}\n"
 		    "\t\tSHOW_PROGRESS\n"
@@ -3353,12 +3076,12 @@ TEST(gen_cmake_pkg_ext_zip)
 		    "\tWORKING_DIRECTORY ${TGT_BUILD}\n"
 		    ")\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3410,9 +3133,7 @@ TEST(gen_cmake_pkg_ext_tar)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "if(NOT EXISTS ${DIR_TMP_DL}${PKG_URI_FILE})\n"
 		    "\tfile(DOWNLOAD ${PKG_URI} ${DIR_TMP_DL}${PKG_URI_FILE}\n"
 		    "\t\tSHOW_PROGRESS\n"
@@ -3430,12 +3151,12 @@ TEST(gen_cmake_pkg_ext_tar)
 		    "\tWORKING_DIRECTORY ${TGT_BUILD}\n"
 		    ")\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3472,20 +3193,13 @@ TEST(gen_cmake_pkg_ext_dep_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"ext\")\n"
@@ -3500,9 +3214,7 @@ TEST(gen_cmake_pkg_ext_dep_lib)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -3515,12 +3227,12 @@ TEST(gen_cmake_pkg_ext_dep_lib)
 		    ")\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "target_link_libraries(${PN}_${TN} INTERFACE _lib)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3557,20 +3269,13 @@ TEST(gen_cmake_pkg_ext_dep_exe)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
-		    "if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-		    "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-		    "\t)\n"
-		    "endif()\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"ext\")\n"
 		    "set(TGT_SRC ${DIR_TMP_EXT_PKG_SRC_ROOT})\n"
@@ -3584,9 +3289,7 @@ TEST(gen_cmake_pkg_ext_dep_exe)
 		    "set(DIR_OUT_EXT_PKG ${TGT_OUT})\n"
 		    "set(DIR_OUT_EXT_FILE ${DIR_OUT_EXT_PKG}${TGT_TGT})\n"
 		    "\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-		    "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\")\n"
+		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
@@ -3599,12 +3302,12 @@ TEST(gen_cmake_pkg_ext_dep_exe)
 		    ")\n"
 		    "add_dependencies(${PN}_${TN}_build _exe)\n"
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-		    "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
 		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);

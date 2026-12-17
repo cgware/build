@@ -159,17 +159,17 @@ jobs:
           sudo apt-get install -y lcov ninja-build
 
       - name: Build CLI and collect library coverage
-        run: ./bin/bootstrap/build -g M -a host -c Debug -t "all cov" -O 0
+        run: ./bin/bootstrap/build -g M -a host -c Coverage -t "all cov" -O 0
 
       - name: Collect CLI coverage and merge library hits
         run: |
-          python3 scripts/test-cli.py ./bin/host-Debug/bin/build
-          lcov --capture --directory bin/host-Debug/int/build/src --output-file bin/host-Debug/int/build/lcov.info
-          lcov --capture --directory bin/host-Debug/int/cbuild/src --directory bin/host-Debug/drivers/cbuild \
+          python3 scripts/test-cli.py ./bin/host-Coverage/bin/build
+          lcov --capture --directory bin/host-Coverage/int/build/src --output-file bin/host-Coverage/int/build/lcov.info
+          lcov --capture --directory bin/host-Coverage/int/cbuild/src --directory bin/host-Coverage/drivers/cbuild \
             --output-file "$RUNNER_TEMP/cbuild-cli.info"
-          lcov --add-tracefile bin/host-Debug/int/cbuild/lcov.info --add-tracefile "$RUNNER_TEMP/cbuild-cli.info" \
+          lcov --add-tracefile bin/host-Coverage/int/cbuild/lcov.info --add-tracefile "$RUNNER_TEMP/cbuild-cli.info" \
             --output-file "$RUNNER_TEMP/cbuild.info"
-          mv "$RUNNER_TEMP/cbuild.info" bin/host-Debug/int/cbuild/lcov.info
+          mv "$RUNNER_TEMP/cbuild.info" bin/host-Coverage/int/cbuild/lcov.info
 
       - name: Publish coverage
         uses: coverallsapp/github-action@v2
@@ -185,6 +185,8 @@ jobs:
     env:
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      CFLAGS_Sanitize: -O1 -g -fno-omit-frame-pointer -fsanitize=${{ matrix.sanitizer }}
+      LDFLAGS_Sanitize: -fsanitize=${{ matrix.sanitizer }}
 
     steps:
       - *checkout
@@ -197,10 +199,7 @@ jobs:
 
       - name: Build instrumented CLI and test suites
         id: build
-        run: |
-          make -C tmp/build -j2 CONFIGS=Sanitize \
-            CFLAGS_Sanitize="-O1 -g -fno-omit-frame-pointer -fsanitize=${{ matrix.sanitizer }}" \
-            LDFLAGS_Sanitize="-fsanitize=${{ matrix.sanitizer }}" all
+        run: make -C tmp/build -j2 CONFIGS=Sanitize all
 
       - name: Run project and dependency tests
         run: make -C tmp/build --keep-going CONFIGS=Sanitize test

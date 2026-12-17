@@ -551,6 +551,71 @@ static void add_target_progress(make_t *make, make_act_t rule)
 	make_rule_add_act(make, rule, act);
 }
 
+static void add_compile_goal(make_t *make, make_act_t def)
+{
+	make_act_t all;
+	make_rule(make, MRULE(MSTR(STRV("all"))), 1, &all);
+	make_rule_add_depend(make, all, MRULE(MSTR(STRV("$(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile)"))));
+	make_def_add_act(make, def, all);
+}
+
+static void add_build_flags(make_t *make, make_act_t root)
+{
+	make_act_t def, rule, act;
+	make_def(make, STRV("_flags"), &def);
+	make_add_act(make, root, def);
+	make_rule(make, MRULE(MSTR(STRV("$(DIR_OUT_INT).flags"))), 1, &rule);
+	make_rule_add_depend(make, rule, MRULE(MSTR(STRV("FORCE"))));
+	make_def_add_act(make, def, rule);
+
+	make_cmd(make, MCMD(STRV("@mkdir -p $$(@D)")), &act);
+	make_rule_add_act(make, rule, act);
+	make_cmd(make,
+		 MCMD(STRV("@printf '%s\\n' $(TCC_$(ARCH)) $(FLAGS_$(ARCH)) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) "
+			   "$(LDFLAGS) $(LDFLAGS_$(CONFIG)) > $$@.tmp")),
+		 &act);
+	make_rule_add_act(make, rule, act);
+	make_cmd(make, MCMD(STRV("@if cmp -s $$@.tmp $$@; then rm -f $$@.tmp; else mv $$@.tmp $$@; fi")), &act);
+	make_rule_add_act(make, rule, act);
+	make_empty(make, &act);
+	make_add_act(make, root, act);
+	make_cmd(make, MCMD(STRV("$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _flags,$(a),$(c)))))")), &act);
+	make_add_act(make, root, act);
+	make_empty(make, &act);
+	make_add_act(make, root, act);
+}
+
+static void add_object_recipe(make_t *make, make_act_t rule, target_type_t type, str_t *buf)
+{
+	strv_t includes = STRV("$(DIR_PKG_SRC:%=-I%)");
+	if (type == TARGET_TYPE_DRV) {
+		includes = STRV("$(DIR_PKG_DRV:%=-I%)");
+	} else if (type == TARGET_TYPE_TST) {
+		includes = STRV("$(DIR_PKG_TST:%=-I%)");
+	}
+
+	buf->len = 0;
+	str_cat(buf, STRV("$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c "));
+	str_cat(buf, includes);
+	str_cat(buf, STRV(" $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) $($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG))"));
+	if (type != TARGET_TYPE_TST) {
+		str_cat(buf, STRV(" $(CFLAGS_COV_$(CONFIG))"));
+	}
+	str_cat(buf, STRV(" -o $$@ $$<"));
+
+	make_act_t act;
+	make_rule_add_depend(make, rule, MRULE(MSTR(STRV("$(DIR_OUT_INT).flags"))));
+	add_target_progress(make, rule);
+	make_cmd(make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
+	make_rule_add_act(make, rule, act);
+	make_cmd(make, MCMD(STRVS(*buf)), &act);
+	make_rule_add_act(make, rule, act);
+	if (type != TARGET_TYPE_TST) {
+		make_cmd(make, MCMD(STRV("@$(if $(CFLAGS_COV_$(CONFIG)),rm -f \"$$(@:.o=.gcda)\")")), &act);
+		make_rule_add_act(make, rule, act);
+	}
+}
+
 static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir, strv_t build_dir)
 {
 	if (drv == NULL || proj == NULL) {
@@ -595,6 +660,14 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 	make_var_var(&make, mopen, MAKE_VAR_INST, &act);
 	make_var_add_val(&make, act, MSTR(STRV("1")));
+	make_add_act(&make, root, act);
+	make_empty(&make, &act);
+	make_add_act(&make, root, act);
+
+	make_var(&make, STRV("BUILD_CONFIGS"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make,
+			 act,
+			 MSTR(STRV("$(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))")));
 	make_add_act(&make, root, act);
 	make_empty(&make, &act);
 	make_add_act(&make, root, act);
@@ -717,21 +790,22 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	make_var(&make, STRV("CFLAGS_Debug"), MAKE_VAR_INST, &act);
 	make_var_add_val(&make, act, MSTR(STRV("-O0 -ggdb")));
 	make_add_act(&make, root, act);
-	make_var(&make, STRV("CFLAGS_COV_Debug"), MAKE_VAR_INST, &act);
-	make_var_add_val(&make, act, MSTR(STRV("-coverage")));
-	make_add_act(&make, root, act);
-
 	make_var(&make, STRV("CFLAGS_Release"), MAKE_VAR_INST, &act);
 	make_add_act(&make, root, act);
-	make_var(&make, STRV("CFLAGS_COV_Release"), MAKE_VAR_INST, &act);
+	make_var(&make, STRV("CFLAGS_Coverage"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make, act, MSTR(STRV("$(CFLAGS_Debug)")));
 	make_add_act(&make, root, act);
-
+	make_var(&make, STRV("CFLAGS_COV_Coverage"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make, act, MSTR(STRV("-coverage")));
+	make_add_act(&make, root, act);
 	make_var(&make, STRV("LDFLAGS"), MAKE_VAR_INST, &act);
 	make_add_act(&make, root, act);
 	make_var(&make, STRV("LDFLAGS_Debug"), MAKE_VAR_INST, &act);
-	make_var_add_val(&make, act, MSTR(STRV("-coverage")));
 	make_add_act(&make, root, act);
 	make_var(&make, STRV("LDFLAGS_Release"), MAKE_VAR_INST, &act);
+	make_add_act(&make, root, act);
+	make_var(&make, STRV("LDFLAGS_Coverage"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make, act, MSTR(STRV("-coverage")));
 	make_add_act(&make, root, act);
 	make_empty(&make, &act);
 	make_add_act(&make, root, act);
@@ -820,9 +894,12 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	make_rule_add_depend(&make, phony, MRULE(MSTR(STRV("all"))));
 	make_rule_add_depend(&make, phony, MRULE(MSTR(STRV("test"))));
 	make_rule_add_depend(&make, phony, MRULE(MSTR(STRV("cov"))));
+	make_rule_add_depend(&make, phony, MRULE(MSTR(STRV("FORCE"))));
 
 	make_rule(&make, MRULE(MSTR(STRV("all"))), 1, &act);
 	make_add_act(&make, root, act);
+
+	add_build_flags(&make, root);
 
 	defines_t protos_defs[] = {
 		[PKG_URI_PROTO_GIT]   = {STRVT("fetch_git")},
@@ -937,10 +1014,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_empty(&make, &act);
 		make_def_add_act(&make, def, act);
 
-		make_act_t def_all;
-		make_rule(&make, MRULE(MSTR(STRV("all"))), 1, &def_all);
-		make_rule_add_depend(&make, def_all, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/compile")));
-		make_def_add_act(&make, def, def_all);
+		add_compile_goal(&make, def);
 
 		make_act_t def_phony;
 		make_phony(&make, &def_phony);
@@ -974,14 +1048,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_target_progress(&make, def_rule_obj);
-		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
-		make_rule_add_act(&make, def_rule_obj, act);
-		make_cmd(&make,
-			 MCMD(STRV("$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
-				   "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<")),
-			 &act);
-		make_rule_add_act(&make, def_rule_obj, act);
+		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_EXE, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -992,7 +1059,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		defines[TARGET_TYPE_EXE].def = def;
 
 		buf.len = 0;
-		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _"));
+		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _"));
 		str_cat(&buf, defines[TARGET_TYPE_EXE].name);
 		str_cat(&buf, STRV(",$(a),$(c)))))"));
 
@@ -1024,10 +1091,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_empty(&make, &act);
 		make_def_add_act(&make, def, act);
 
-		make_act_t def_all;
-		make_rule(&make, MRULE(MSTR(STRV("all"))), 1, &def_all);
-		make_rule_add_depend(&make, def_all, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/compile")));
-		make_def_add_act(&make, def, def_all);
+		add_compile_goal(&make, def);
 
 		make_act_t def_phony;
 		make_phony(&make, &def_phony);
@@ -1055,14 +1119,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_target_progress(&make, def_rule_obj);
-		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
-		make_rule_add_act(&make, def_rule_obj, act);
-		make_cmd(&make,
-			 MCMD(STRV("$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
-				   "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<")),
-			 &act);
-		make_rule_add_act(&make, def_rule_obj, act);
+		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_LIB, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -1073,7 +1130,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		defines[TARGET_TYPE_LIB].def = def;
 
 		buf.len = 0;
-		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _"));
+		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _"));
 		str_cat(&buf, defines[TARGET_TYPE_LIB].name);
 		str_cat(&buf, STRV(",$(a),$(c)))))"));
 
@@ -1099,10 +1156,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_empty(&make, &act);
 		make_def_add_act(&make, def, act);
 
-		make_act_t def_all;
-		make_rule(&make, MRULE(MSTR(STRV("all"))), 1, &def_all);
-		make_rule_add_depend(&make, def_all, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/compile")));
-		make_def_add_act(&make, def, def_all);
+		add_compile_goal(&make, def);
 
 		make_act_t def_phony;
 		make_phony(&make, &def_phony);
@@ -1120,14 +1174,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGDRV_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_target_progress(&make, def_rule_obj);
-		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
-		make_rule_add_act(&make, def_rule_obj, act);
-		make_cmd(&make,
-			 MCMD(STRV("$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_DRV:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
-				   "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<")),
-			 &act);
-		make_rule_add_act(&make, def_rule_obj, act);
+		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_DRV, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -1138,7 +1185,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		defines[TARGET_TYPE_DRV].def = def;
 
 		buf.len = 0;
-		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _"));
+		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _"));
 		str_cat(&buf, defines[TARGET_TYPE_DRV].name);
 		str_cat(&buf, STRV(",$(a),$(c)))))"));
 
@@ -1164,10 +1211,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_empty(&make, &act);
 		make_def_add_act(&make, def, act);
 
-		make_act_t def_all;
-		make_rule(&make, MRULE(MSTR(STRV("all"))), 1, &def_all);
-		make_rule_add_depend(&make, def_all, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/compile")));
-		make_def_add_act(&make, def, def_all);
+		add_compile_goal(&make, def);
 
 		make_act_t def_phony;
 		make_phony(&make, &def_phony);
@@ -1208,7 +1252,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		defines[TARGET_TYPE_EXT].def = def;
 
 		buf.len = 0;
-		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _"));
+		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _"));
 		str_cat(&buf, defines[TARGET_TYPE_EXT].name);
 		str_cat(&buf, STRV(",$(a),$(c)))))"));
 
@@ -1243,14 +1287,13 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_empty(&make, &act);
 		make_def_add_act(&make, def, act);
 
-		make_act_t def_all;
-		make_rule(&make, MRULE(MSTR(STRV("all"))), 1, &def_all);
-		make_rule_add_depend(&make, def_all, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/compile")));
-		make_def_add_act(&make, def, def_all);
+		add_compile_goal(&make, def);
 
 		make_act_t def_test;
 		make_rule(&make, MRULE(MSTR(STRV("test"))), 1, &def_test);
-		make_rule_add_depend(&make, def_test, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/test")));
+		make_rule_add_depend(&make,
+				     def_test,
+				     MRULE(MSTR(STRV("$(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/test)"))));
 		make_def_add_act(&make, def, def_test);
 
 		make_act_t def_phony;
@@ -1280,19 +1323,19 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 		make_rule_add_depend(&make, def_phony, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/cov")));
 
-		make_act_t if_debug;
-		make_ifeq(&make, MSTR(STRV("$(CONFIG)")), MSTR(STRV("Debug")), &if_debug);
-		make_def_add_act(&make, def, if_debug);
+		make_act_t if_coverage;
+		make_ifeq(&make, MSTR(STRV("$(CONFIG)")), MSTR(STRV("Coverage")), &if_coverage);
+		make_def_add_act(&make, def, if_coverage);
 
 		make_act_t def_cov;
 		make_rule(&make, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))), 1, &def_cov);
 		make_rule_add_depend(&make, def_cov, MRULE(MSTR(STRV("$(DIR_OUT_INT)$(PN)/lcov.info"))));
-		make_if_add_true_act(&make, if_debug, def_cov);
+		make_if_add_true_act(&make, if_coverage, def_cov);
 
 		make_act_t def_run_cov;
 		make_rule(&make, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/cov")), 1, &def_run_cov);
 		make_rule_add_depend(&make, def_run_cov, MRULE(MSTR(STRV("$(DIR_OUT_INT)$(PN)/lcov.info"))));
-		make_if_add_true_act(&make, if_debug, def_run_cov);
+		make_if_add_true_act(&make, if_coverage, def_run_cov);
 
 		make_act_t if_gcda;
 		make_ifneq(&make, MSTR(STRV("$(PKGSRC_GCDA)$(PKGDRV_GCDA)")), MSTR(STRV_NULL), &if_gcda);
@@ -1337,7 +1380,12 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_if_add_true_act(&make, if_gcda, act);
 		make_cmd(&make, MCMD(STRV("rm -rf $(COV_PROFILE_DIR)")), &act);
 		make_rule_add_act(&make, def_lcov, act);
-		make_if_add_true_act(&make, if_debug, def_lcov);
+		make_if_add_true_act(&make, if_coverage, def_lcov);
+
+		make_act_t package_cov;
+		make_rule(&make, MRULE(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov"))), 1, &package_cov);
+		make_rule_add_depend(&make, package_cov, MRULE(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_Coverage/cov"))));
+		make_if_add_false_act(&make, if_coverage, package_cov);
 
 		make_act_t def_rule_target;
 		make_rule(&make, MRULE(MVAR(mvars[DIR_OUT_TST_FILE])), 1, &def_rule_target);
@@ -1361,14 +1409,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MVAR(pkgfiles[PKGSRC_H].var)));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_HEADERS)"))));
 		make_rule_add_depend(&make, def_rule_obj, MRULE(MSTR(STRV("$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))"))));
-		add_target_progress(&make, def_rule_obj);
-		make_cmd(&make, MCMD(STRV("@mkdir -pv $$(@D)")), &act);
-		make_rule_add_act(&make, def_rule_obj, act);
-		make_cmd(&make,
-			 MCMD(STRV("$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_TST:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
-				   "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) -o $$@ $$<")),
-			 &act);
-		make_rule_add_act(&make, def_rule_obj, act);
+		add_object_recipe(&make, def_rule_obj, TARGET_TYPE_TST, &buf);
 		make_def_add_act(&make, def, def_rule_obj);
 
 		make_empty(&make, &act);
@@ -1379,7 +1420,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		defines[TARGET_TYPE_TST].def = def;
 
 		buf.len = 0;
-		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _"));
+		str_cat(&buf, STRV("$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _"));
 		str_cat(&buf, defines[TARGET_TYPE_TST].name);
 		str_cat(&buf, STRV(",$(a),$(c)))))"));
 
@@ -1448,13 +1489,13 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 		make_rule_add_depend(&make, def_phony, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))));
 
-		make_act_t if_debug;
-		make_ifeq(&make, MSTR(STRV("$(CONFIG)")), MSTR(STRV("Debug")), &if_debug);
-		make_def_add_act(&make, def, if_debug);
+		make_act_t if_coverage;
+		make_ifeq(&make, MSTR(STRV("$(CONFIG)")), MSTR(STRV("Coverage")), &if_coverage);
+		make_def_add_act(&make, def, if_coverage);
 
 		make_act_t cov;
 		make_rule(&make, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))), 1, &cov);
-		make_if_add_true_act(&make, if_debug, cov);
+		make_if_add_true_act(&make, if_coverage, cov);
 
 		make_act_t if_gcda;
 		make_ifneq(&make, MSTR(STRV("$(GCDA_$(ARCH)_$(CONFIG))")), MSTR(STRV_NULL), &if_gcda);
@@ -1470,12 +1511,16 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 		make_rule(&make, MRULE(MSTR(STRV("cov"))), 1, &cov);
 		make_rule_add_depend(&make, cov, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))));
-		make_if_add_true_act(&make, if_debug, cov);
+		make_if_add_true_act(&make, if_coverage, cov);
+
+		make_rule(&make, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))), 1, &cov);
+		make_rule_add_depend(&make, cov, MRULE(MSTR(STRV("cov_$(ARCH)_Coverage"))));
+		make_if_add_false_act(&make, if_coverage, cov);
 
 		make_empty(&make, &act);
 		make_add_act(&make, root, act);
 
-		make_cmd(&make, MCMD(STRV("$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _cov,$(a),$(c)))))")), &act);
+		make_cmd(&make, MCMD(STRV("$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _cov,$(a),$(c)))))")), &act);
 		make_add_act(&make, root, act);
 
 		make_empty(&make, &act);

@@ -413,17 +413,6 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			fs_writes(fs, f, STRV(")\n"));
 		}
 
-		fs_writes(fs,
-			  f,
-			  STRV("if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-			       "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "endif()\n"));
-
 		ret |= gen_tgt_links(proj, fs, f, target_id, STRV("PRIVATE"), 1, 1, alloc);
 		break;
 	}
@@ -450,17 +439,6 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			}
 			fs_writes(fs, f, STRV(")\n"));
 		}
-
-		fs_writes(fs,
-			  f,
-			  STRV("if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-			       "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "endif()\n"));
 
 		ret |= gen_tgt_links(proj, fs, f, target_id, STRV("PUBLIC"), 0, 0, alloc);
 		break;
@@ -489,17 +467,6 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			fs_writes(fs, f, STRV(")\n"));
 		}
 
-		fs_writes(fs,
-			  f,
-			  STRV("if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-			       "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "endif()\n"));
-
 		ret |= gen_tgt_links(proj, fs, f, target_id, STRV("PUBLIC"), 0, 0, alloc);
 		break;
 	}
@@ -508,8 +475,9 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			  f,
 			  STRV("string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
 			       "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
+			       "string(REPLACE \"$<CONFIG>\" \"Coverage\" TGT_BUILD_COVERAGE \"${TGT_BUILD}\")\n"
 			       "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" "
-			       "\"${TGT_BUILD_RELEASE}\")\n"));
+			       "\"${TGT_BUILD_RELEASE}\" \"${TGT_BUILD_COVERAGE}\")\n"));
 
 		strv_t uri = proj_get_str(proj, pkg->strs + PKG_STR_URI);
 		if (uri.len > 0) {
@@ -622,17 +590,6 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			fs_writes(fs, f, STRV(")\n"));
 		}
 
-		fs_writes(fs,
-			  f,
-			  STRV("if (CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-			       "\ttarget_compile_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "\ttarget_link_options(${PN}_${TN} PRIVATE\n"
-			       "\t\t$<$<CONFIG:Debug>:--coverage>\n"
-			       "\t)\n"
-			       "endif()\n"));
-
 		ret |= gen_tgt_links(proj, fs, f, target_id, STRV("PRIVATE"), 1, 1, alloc);
 
 		fs_writes(fs,
@@ -658,7 +615,8 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 		fs_writes(fs,
 			  f,
 			  STRV("string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-			       "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE "
+			       "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
+			       "string(REPLACE \"$<CONFIG>\" \"Coverage\" DIR_OUT_EXT_FILE_COVERAGE "
 			       "\"${DIR_OUT_EXT_FILE}\")\n"));
 	}
 
@@ -669,7 +627,8 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			  f,
 			  STRV("\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
 			       "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-			       "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"));
+			       "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
+			       "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"));
 
 		if (target->out_type == TARGET_TGT_TYPE_LIB && inc.len > 0) {
 			fs_writes(fs, f, STRV("\tINTERFACE_INCLUDE_DIRECTORIES ${DIR_TMP_EXT_PKG_SRC_ROOT}"));
@@ -685,24 +644,27 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 	struct {
 		strv_t name;
 		strv_t config;
-	} props[__TARGET_TYPE_MAX][3] = {
+	} props[__TARGET_TYPE_MAX][4] = {
 		[TARGET_TYPE_EXE] =
 			{
 				{STRVT("RUNTIME_OUTPUT_DIRECTORY"), STRVT("Debug")},
 				{STRVT("RUNTIME_OUTPUT_DIRECTORY_DEBUG"), STRVT("Debug")},
 				{STRVT("RUNTIME_OUTPUT_DIRECTORY_RELEASE"), STRVT("Release")},
+				{STRVT("RUNTIME_OUTPUT_DIRECTORY_COVERAGE"), STRVT("Coverage")},
 			},
 		[TARGET_TYPE_LIB] =
 			{
 				{STRVT("ARCHIVE_OUTPUT_DIRECTORY"), STRVT("Debug")},
 				{STRVT("ARCHIVE_OUTPUT_DIRECTORY_DEBUG"), STRVT("Debug")},
 				{STRVT("ARCHIVE_OUTPUT_DIRECTORY_RELEASE"), STRVT("Release")},
+				{STRVT("ARCHIVE_OUTPUT_DIRECTORY_COVERAGE"), STRVT("Coverage")},
 			},
 		[TARGET_TYPE_TST] =
 			{
 				{STRVT("RUNTIME_OUTPUT_DIRECTORY"), STRVT("Debug")},
 				{STRVT("RUNTIME_OUTPUT_DIRECTORY_DEBUG"), STRVT("Debug")},
 				{STRVT("RUNTIME_OUTPUT_DIRECTORY_RELEASE"), STRVT("Release")},
+				{STRVT("RUNTIME_OUTPUT_DIRECTORY_COVERAGE"), STRVT("Coverage")},
 			},
 	};
 
@@ -997,6 +959,12 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		  f,
 		  STRV("\n"
 		       "enable_testing()\n"
+		       "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		       "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
+		       "\tif(is_multi_config)\n"
+		       "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
+		       "\tendif()\n"
+		       "endif()\n"
 		       "\n"
 		       "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		       "\tinclude(ExternalProject)\n"
@@ -1197,6 +1165,16 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "endif()\n"
 		       "\n"
 		       "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		       "\tif(_arch_count GREATER 0 AND _config_count GREATER 0 AND NOT CONFIGS STREQUAL \"Coverage\")\n"
+		       "\t\tset(coverage_dir \"${CMAKE_BINARY_DIR}/coverage\")\n"
+		       "\t\tadd_custom_target(cov\n"
+		       "\t\t\tCOMMAND ${CMAKE_COMMAND} -S \"${CMAKE_SOURCE_DIR}\" -B \"${coverage_dir}\" -G \"${CMAKE_GENERATOR}\"\n"
+		       "\t\t\t\t\"-DARCHS=${ARCHS}\" -DCONFIGS=Coverage -DOPEN=${OPEN}\n"
+		       "\t\t\tCOMMAND ${CMAKE_COMMAND} --build \"${coverage_dir}\" --config Coverage --target cov\n"
+		       "\t\t\tUSES_TERMINAL VERBATIM\n"
+		       "\t\t)\n"
+		       "\t\treturn()\n"
+		       "\tendif()\n"
 		       "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
 		       "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
 		       "if(counters)\n"

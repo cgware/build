@@ -5,6 +5,19 @@
 #include "path.h"
 #include "test.h"
 
+#define EXPECTED_BUILD_FLAGS                                                                                                               \
+	"define _flags\n"                                                                                                                  \
+	"$(DIR_OUT_INT).flags: FORCE\n"                                                                                                    \
+	"\t@mkdir -p $$(@D)\n"                                                                                                             \
+	"\t@printf '%s\\n' $(TCC_$(ARCH)) $(FLAGS_$(ARCH)) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) "                         \
+	"$(LDFLAGS) $(LDFLAGS_$(CONFIG)) > $$@.tmp\n"                                                                                      \
+	"\t@if cmp -s $$@.tmp $$@; then rm -f $$@.tmp; else mv $$@.tmp $$@; fi\n"                                                          \
+	"\n"                                                                                                                               \
+	"endef\n"                                                                                                                          \
+	"\n"                                                                                                                               \
+	"$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _flags,$(a),$(c)))))\n"                                           \
+	"\n"
+
 TEST(gen_make_null)
 {
 	START;
@@ -46,6 +59,8 @@ TEST(gen_make_proj_build_dir)
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
+		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -109,12 +124,13 @@ TEST(gen_make_proj_build_dir)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -134,10 +150,11 @@ TEST(gen_make_proj_build_dir)
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
-		    "\n",
+		    "\n"
+		    "" EXPECTED_BUILD_FLAGS "",
 		    tmp.len);
 
 	t_gen_free(&com);
@@ -161,6 +178,8 @@ TEST(gen_make_proj_empty)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
 		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
 		    "\n"
@@ -223,12 +242,13 @@ TEST(gen_make_proj_empty)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -248,10 +268,11 @@ TEST(gen_make_proj_empty)
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
-		    "\n",
+		    "\n"
+		    "" EXPECTED_BUILD_FLAGS "",
 		    tmp.len);
 
 	t_gen_free(&com);
@@ -275,6 +296,8 @@ TEST(gen_make_proj_name)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
 		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
 		    "\n"
@@ -337,12 +360,13 @@ TEST(gen_make_proj_name)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -362,10 +386,11 @@ TEST(gen_make_proj_name)
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
-		    "\n",
+		    "\n"
+		    "" EXPECTED_BUILD_FLAGS "",
 		    tmp.len);
 
 	t_gen_free(&com);
@@ -389,6 +414,8 @@ TEST(gen_make_proj_unknown)
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
 		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
+		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
 		    "\n"
@@ -451,12 +478,13 @@ TEST(gen_make_proj_unknown)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -476,10 +504,11 @@ TEST(gen_make_proj_unknown)
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "" EXPECTED_BUILD_FLAGS ""
 		    "ifeq ($(CBUILD_PROGRESS),1)\n"
 		    "cbuild_progress = $(if $(cbuild_seen_$1),,$(eval cbuild_seen_$1 := 1)$(info CBUILD_TARGET $1))\n"
 		    "endif\n"
@@ -507,7 +536,7 @@ TEST(gen_make_proj_exe)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_exe(&com, STRV("M")), 0);
 
-	char buf[5120] = {0};
+	char buf[6144] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -515,6 +544,8 @@ TEST(gen_make_proj_exe)
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
+		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -578,12 +609,13 @@ TEST(gen_make_proj_exe)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -600,19 +632,20 @@ TEST(gen_make_proj_exe)
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3106);
-	EXPECT_STRN(tmp.data + 3106,
+		    3253);
+	EXPECT_STRN(tmp.data + 3253,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "" EXPECTED_BUILD_FLAGS ""
 		    "define _exe\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_BIN_FILE)\n"
 		    "\n"
-		    "all: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile\n"
+		    "all: $(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile)\n"
 		    "\n"
 		    ".PHONY: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile\n"
 		    "\n"
@@ -627,16 +660,17 @@ TEST(gen_make_proj_exe)
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
 		    "\n"
 		    "$(DIR_OUT_INT_SRC)%.o: $(DIR_PKG_SRC)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
-		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG))) $(DIR_OUT_INT).flags\n"
 		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
 		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<\n"
+		    "\t@$(if $(CFLAGS_COV_$(CONFIG)),rm -f \"$$(@:.o=.gcda)\")\n"
 		    "\n"
 		    "endef\n"
 		    "\n"
 		    "define exe\n"
-		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _exe,$(a),$(c)))))\n"
+		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _exe,$(a),$(c)))))\n"
 		    "endef\n"
 		    "\n"
 		    "ifeq ($(CBUILD_PROGRESS),1)\n"
@@ -645,7 +679,7 @@ TEST(gen_make_proj_exe)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3106);
+		    tmp.len - 3253);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -668,7 +702,7 @@ TEST(gen_make_proj_lib)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_lib(&com, STRV("M")), 0);
 
-	char buf[5120] = {0};
+	char buf[6144] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -676,6 +710,8 @@ TEST(gen_make_proj_lib)
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
+		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -739,12 +775,13 @@ TEST(gen_make_proj_lib)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -761,22 +798,23 @@ TEST(gen_make_proj_lib)
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3106);
+		    3253);
 
-	EXPECT_STRN(tmp.data + 3106,
+	EXPECT_STRN(tmp.data + 3253,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "" EXPECTED_BUILD_FLAGS ""
 		    "define _lib\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_LIB_FILE)\n"
 		    "\n"
 		    "GCDA_$(ARCH)_$(CONFIG) += $(PKGSRC_GCDA)\n"
 		    "\n"
-		    "all: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile\n"
+		    "all: $(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile)\n"
 		    "\n"
 		    ".PHONY: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile\n"
 		    "\n"
@@ -788,16 +826,17 @@ TEST(gen_make_proj_lib)
 		    "\tar rcs $$@ $(PKGSRC_OBJ)\n"
 		    "\n"
 		    "$(DIR_OUT_INT_SRC)%.o: $(DIR_PKG_SRC)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
-		    "$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "$($(PN)_$(TN)_LIBS:%=$$(%_$(ARCH)_$(CONFIG))) $(DIR_OUT_INT).flags\n"
 		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_SRC:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
 		    "$($(PN)_$(TN)_INCLUDE:%=-I%) $(CFLAGS) $(CFLAGS_$(CONFIG)) $(CFLAGS_COV_$(CONFIG)) -o $$@ $$<\n"
+		    "\t@$(if $(CFLAGS_COV_$(CONFIG)),rm -f \"$$(@:.o=.gcda)\")\n"
 		    "\n"
 		    "endef\n"
 		    "\n"
 		    "define lib\n"
-		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _lib,$(a),$(c)))))\n"
+		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _lib,$(a),$(c)))))\n"
 		    "endef\n"
 		    "\n"
 		    "ifeq ($(CBUILD_PROGRESS),1)\n"
@@ -806,7 +845,7 @@ TEST(gen_make_proj_lib)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3106);
+		    tmp.len - 3253);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -846,7 +885,7 @@ TEST(gen_make_proj_ext)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_ext(&com, STRV("M")), 0);
 
-	char buf[5120] = {0};
+	char buf[6144] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -854,6 +893,8 @@ TEST(gen_make_proj_ext)
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
+		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -917,12 +958,13 @@ TEST(gen_make_proj_ext)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -939,16 +981,17 @@ TEST(gen_make_proj_ext)
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3106);
+		    3253);
 
-	EXPECT_STRN(tmp.data + 3106,
+	EXPECT_STRN(tmp.data + 3253,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "" EXPECTED_BUILD_FLAGS ""
 		    "define fetch_wget\n"
 		    "$(DIR_TMP_DL)$(PKG_URI_FILE):\n"
 		    "\t@mkdir -pv $$(@D)\n"
@@ -966,7 +1009,7 @@ TEST(gen_make_proj_ext)
 		    "define _ext\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_EXT_FILE)\n"
 		    "\n"
-		    "all: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile\n"
+		    "all: $(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile)\n"
 		    "\n"
 		    ".PHONY: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile\n"
 		    "\n"
@@ -983,7 +1026,7 @@ TEST(gen_make_proj_ext)
 		    "endef\n"
 		    "\n"
 		    "define ext\n"
-		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _ext,$(a),$(c)))))\n"
+		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _ext,$(a),$(c)))))\n"
 		    "endef\n"
 		    "\n"
 		    "ifeq ($(CBUILD_PROGRESS),1)\n"
@@ -992,7 +1035,7 @@ TEST(gen_make_proj_ext)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3106);
+		    tmp.len - 3253);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -1022,7 +1065,7 @@ TEST(gen_make_proj_test)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_test(&com, STRV("M")), 0);
 
-	char buf[6656] = {0};
+	char buf[7680] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("Makefile"), &tmp);
@@ -1030,6 +1073,8 @@ TEST(gen_make_proj_test)
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
 		    "OPEN := 1\n"
+		    "\n"
+		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
@@ -1093,12 +1138,13 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "CFLAGS := -Wall -Wextra -Werror -pedantic\n"
 		    "CFLAGS_Debug := -O0 -ggdb\n"
-		    "CFLAGS_COV_Debug := -coverage\n"
 		    "CFLAGS_Release :=\n"
-		    "CFLAGS_COV_Release :=\n"
+		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
+		    "CFLAGS_COV_Coverage := -coverage\n"
 		    "LDFLAGS :=\n"
-		    "LDFLAGS_Debug := -coverage\n"
+		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
+		    "LDFLAGS_Coverage := -coverage\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -1118,21 +1164,22 @@ TEST(gen_make_proj_test)
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
-		    ".PHONY: all test cov\n"
+		    ".PHONY: all test cov FORCE\n"
 		    "\n"
 		    "all:\n"
 		    "\n"
+		    "" EXPECTED_BUILD_FLAGS ""
 		    "cbuild_run = $(if $(CBUILD_LAUNCHER),\"$$CBUILD_LAUNCHER\" --run)\n"
 		    "COV_PROFILE_DIR = $(abspath $(DIR_OUT_INT)$(PN)/cov)\n"
 		    "\n",
-		    3275);
-	EXPECT_STRN(tmp.data + 3275,
+		    3795);
+	EXPECT_STRN(tmp.data + 3795,
 		    "define _test\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_TST_FILE)\n"
 		    "\n"
-		    "all: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile\n"
+		    "all: $(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile)\n"
 		    "\n"
-		    "test: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/test\n"
+		    "test: $(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/test)\n"
 		    "\n"
 		    ".PHONY: $(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile $(PN)_$(TN)_$(ARCH)_$(CONFIG)/test $(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov\n"
 		    "\n"
@@ -1144,7 +1191,7 @@ TEST(gen_make_proj_test)
 		    "\t$$(cbuild_run) $(DIR_OUT_TST_FILE)\n"
 		    "\t@touch $(DIR_OUT_INT)$(PN)/.test\n"
 		    "\n"
-		    "ifeq ($(CONFIG),Debug)\n"
+		    "ifeq ($(CONFIG),Coverage)\n"
 		    "cov_$(ARCH)_$(CONFIG): $(DIR_OUT_INT)$(PN)/lcov.info\n"
 		    "\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov: $(DIR_OUT_INT)$(PN)/lcov.info\n"
@@ -1171,6 +1218,9 @@ TEST(gen_make_proj_test)
 		    "endif\n"
 		    "\trm -rf $(COV_PROFILE_DIR)\n"
 		    "\n"
+		    "else\n"
+		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov: $(PN)_$(TN)_$(ARCH)_Coverage/cov\n"
+		    "\n"
 		    "endif\n"
 		    "$(DIR_OUT_TST_FILE): $($(PN)_$(TN)_DRIVERS:%=$(DIR_OUT_DRV)%) $(PKGTST_OBJ) "
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
@@ -1181,7 +1231,7 @@ TEST(gen_make_proj_test)
 		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
 		    "\n"
 		    "$(DIR_OUT_INT_TST)%.o: $(DIR_PKG_TST)%.c $(PKGSRC_H) $($(PN)_$(TN)_HEADERS) "
-		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG)))\n"
+		    "$($(PN)_$(TN)_LIBS_PRIV:%=$$(%_$(ARCH)_$(CONFIG))) $(DIR_OUT_INT).flags\n"
 		    "\t$$(call cbuild_progress,$(PN)_$(TN))\n"
 		    "\t@mkdir -pv $$(@D)\n"
 		    "\t$(TCC_$(ARCH)) $(FLAGS_$(ARCH)) -c $(DIR_PKG_TST:%=-I%) $($(PN)_$(TN)_INCLUDE_PRIV:%=-I%) "
@@ -1190,7 +1240,7 @@ TEST(gen_make_proj_test)
 		    "endef\n"
 		    "\n"
 		    "define test\n"
-		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _test,$(a),$(c)))))\n"
+		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _test,$(a),$(c)))))\n"
 		    "endef\n"
 		    "\n"
 		    "ifeq ($(CBUILD_PROGRESS),1)\n"
@@ -1202,7 +1252,7 @@ TEST(gen_make_proj_test)
 		    "define _cov\n"
 		    ".PHONY: cov_$(ARCH)_$(CONFIG)\n"
 		    "\n"
-		    "ifeq ($(CONFIG),Debug)\n"
+		    "ifeq ($(CONFIG),Coverage)\n"
 		    "cov_$(ARCH)_$(CONFIG):\n"
 		    "ifneq ($(GCDA_$(ARCH)_$(CONFIG)),)\n"
 		    "\tgenhtml -q -o $(DIR_TMP_COV) $$^\n"
@@ -1213,12 +1263,15 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "cov: cov_$(ARCH)_$(CONFIG)\n"
 		    "\n"
+		    "else\n"
+		    "cov_$(ARCH)_$(CONFIG): cov_$(ARCH)_Coverage\n"
+		    "\n"
 		    "endif\n"
 		    "endef\n"
 		    "\n"
-		    "$(foreach a,$(ARCHS),$(foreach c,$(CONFIGS),$(eval $(call _cov,$(a),$(c)))))\n"
+		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _cov,$(a),$(c)))))\n"
 		    "\n",
-		    tmp.len - 3275);
+		    tmp.len - 3795);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,

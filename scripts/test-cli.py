@@ -194,6 +194,75 @@ class Compilation(CLI):
                     self.cli("-p", generator, "-g", generator, "-O", "0")
                     exe = self.root / generator / "bin/host-Debug/bin" / generator
                     self.assertEqual(subprocess.check_output([exe], text=True).strip(), version)
+                    for extension in ("gcno", "gcda"):
+                        self.assertFalse(list((self.root / generator).rglob(f"*.{extension}")))
+
+    @unittest.skipUnless(shutil.which("lcov") and shutil.which("genhtml"), "Requires LCOV")
+    def test_coverage_build_is_separate_from_debug(self):
+        for generator in ("M", "C"):
+            with self.subTest(generator=generator):
+                self.write(f"{generator}/build.cfg")
+                self.write(f"{generator}/src/lib.c", "int value(void) { return 1; }\n")
+                self.write(f"{generator}/test/main.c", "int value(void); int main(void) { return value() != 1; }\n")
+                args = ("-p", generator, "-g", generator, "-O", "0")
+                project = self.root / generator
+                debug = project / "bin/host-Debug/test" / generator
+                coverage = project / "bin/host-Coverage/test" / generator
+                self.cli(*args, "-t", "cov")
+                self.assertFalse(debug.exists())
+                self.assertTrue(coverage.is_file())
+                self.assertTrue((project / "tmp/report/cov/index.html").is_file())
+                self.cli(*args, "-t", "all test cov")
+                self.assertTrue(debug.is_file())
+                self.assertTrue(coverage.is_file())
+
+    def test_make_rebuild_after_instrumentation_changes(self):
+        self.write("src/main.c", "int main(void) { return 0; }\n")
+        self.cli("-g", "M", "-S")
+        exe = self.root / "bin/host-Debug/bin/demo"
+        profile = self.root / "bin/host-Debug/int/demo/src/main.gcda"
+        env = os.environ.copy()
+        env.pop("GCOV_PREFIX", None)
+        env.pop("GCOV_PREFIX_STRIP", None)
+        subprocess.run(["make", "-C", "tmp/build", "CFLAGS_COV_Debug=-coverage", "LDFLAGS_Debug=-coverage"],
+                       cwd=self.root, capture_output=True, check=True)
+        subprocess.run([exe], check=True, env=env)
+        self.assertTrue(profile.is_file())
+        profile.unlink()
+        self.cli("-C", "-g", "M")
+        subprocess.run([exe], check=True, env=env)
+        self.assertFalse(profile.exists())
+
+    def test_make_rebuild_invalidates_only_recompiled_profiles(self):
+        self.write("src/main.c", "int value(void); int main(void) { return value(); }\n")
+        self.write("src/value.c", "int value(void) { return 0; }\n")
+        args = ("-g", "M", "-c", "Coverage")
+        self.cli(*args)
+        output = self.root / "bin/host-Coverage"
+        exe = output / "bin/demo"
+        objects = output / "int/demo/src"
+        main = objects / "main.gcda"
+        value = objects / "value.gcda"
+        env = os.environ.copy()
+        env.pop("GCOV_PREFIX", None)
+        env.pop("GCOV_PREFIX_STRIP", None)
+        subprocess.run([exe], check=True, env=env)
+        original = main.read_bytes()
+        self.assertTrue(value.is_file())
+        self.cli("-C", *args)
+        self.assertEqual(main.read_bytes(), original)
+        self.assertTrue(value.is_file())
+
+        self.write("src/value.c", "#error failed_rebuild\n")
+        self.cli("-C", *args, status=1)
+        self.assertTrue(value.is_file())
+        self.write("src/value.c", "int changed(void) { return 0; } int value(void) { return changed(); }\n")
+        self.cli("-C", *args)
+        self.assertFalse(value.exists())
+        self.assertEqual(main.read_bytes(), original)
+        result = subprocess.run([exe], capture_output=True, check=True, env=env)
+        self.assertEqual(result.stderr, b"")
+        self.assertTrue(value.is_file())
 
     def test_compile_diagnostic(self):
         self.write("src/main.c", "#error compilation_failed\n")
@@ -236,7 +305,7 @@ exec "$@"
 """)
         launcher.chmod(0o755)
         self.cli("-g", "M", "-S")
-        profile = self.root / "bin/host-Debug/int/demo/cov"
+        profile = self.root / "bin/host-Coverage/int/demo/cov"
         for use_launcher in (False, True):
             with self.subTest(launcher=use_launcher):
                 env = dict(os.environ, GCOV_PREFIX="parent", GCOV_PREFIX_STRIP="1",
