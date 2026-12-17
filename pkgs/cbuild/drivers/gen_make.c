@@ -5,6 +5,7 @@
 #include "mem.h"
 #include "path.h"
 #include "proj_graph.h"
+#include "sanitizers.h"
 #include "vars.h"
 
 typedef struct defines_s {
@@ -799,6 +800,12 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	make_var(&make, STRV("CFLAGS_COV_Coverage"), MAKE_VAR_INST, &act);
 	make_var_add_val(&make, act, MSTR(STRV("-coverage")));
 	make_add_act(&make, root, act);
+	make_var(&make, STRV("CFLAGS_ASan"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make, act, MSTR(STRV(ASAN_CFLAGS)));
+	make_add_act(&make, root, act);
+	make_var(&make, STRV("CFLAGS_UBSan"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make, act, MSTR(STRV(UBSAN_CFLAGS)));
+	make_add_act(&make, root, act);
 	make_var(&make, STRV("LDFLAGS"), MAKE_VAR_INST, &act);
 	make_add_act(&make, root, act);
 	make_var(&make, STRV("LDFLAGS_Debug"), MAKE_VAR_INST, &act);
@@ -807,6 +814,12 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	make_add_act(&make, root, act);
 	make_var(&make, STRV("LDFLAGS_Coverage"), MAKE_VAR_INST, &act);
 	make_var_add_val(&make, act, MSTR(STRV("-coverage")));
+	make_add_act(&make, root, act);
+	make_var(&make, STRV("LDFLAGS_ASan"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make, act, MSTR(STRV(ASAN_LDFLAGS)));
+	make_add_act(&make, root, act);
+	make_var(&make, STRV("LDFLAGS_UBSan"), MAKE_VAR_INST, &act);
+	make_var_add_val(&make, act, MSTR(STRV(UBSAN_LDFLAGS)));
 	make_add_act(&make, root, act);
 	make_empty(&make, &act);
 	make_add_act(&make, root, act);

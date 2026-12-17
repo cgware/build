@@ -41,16 +41,48 @@
 	"\t\treturn()\n"                                                                                                                   \
 	"\tendif()\n"
 
+#define EXPECTED_CONFIGS                                                                                                                   \
+	"if(MSVC)\n"                                                                                                                       \
+	"\tset(CMAKE_C_FLAGS_ASAN \"/Zi /fsanitize=address\")\n"                                                                           \
+	"\tset(CMAKE_EXE_LINKER_FLAGS_ASAN \"/DEBUG /INCREMENTAL:NO\")\n"                                                                  \
+	"\tset(extra_configs ASan)\n"                                                                                                      \
+	"elseif(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"                                                                              \
+	"\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"                                                            \
+	"\tset(CMAKE_C_FLAGS_ASAN \"-O1 -g -fno-omit-frame-pointer -fsanitize=address\")\n"                                                \
+	"\tset(CMAKE_C_FLAGS_UBSAN \"-O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\")\n"             \
+	"\tset(extra_configs Coverage ASan UBSan)\n"                                                                                       \
+	"endif()\n"                                                                                                                        \
+	"foreach(config IN ITEMS ASan UBSan)\n"                                                                                            \
+	"\tif(config IN_LIST CONFIGS AND NOT config IN_LIST extra_configs)\n"                                                              \
+	"\t\tmessage(FATAL_ERROR \"${config} is unsupported by ${CMAKE_C_COMPILER_ID}\")\n"                                                \
+	"\tendif()\n"                                                                                                                      \
+	"endforeach()\n"                                                                                                                   \
+	"if(is_multi_config)\n"                                                                                                            \
+	"\tlist(APPEND CMAKE_CONFIGURATION_TYPES ${extra_configs})\n"                                                                      \
+	"\tlist(REMOVE_DUPLICATES CMAKE_CONFIGURATION_TYPES)\n"                                                                            \
+	"endif()\n"
+
 #define EXPECTED_EXTERNAL_BUILD                                                                                                            \
-	"string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"                                                       \
-	"string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"                                                   \
-	"string(REPLACE \"$<CONFIG>\" \"Coverage\" TGT_BUILD_COVERAGE \"${TGT_BUILD}\")\n"                                                 \
-	"file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" \"${TGT_BUILD_RELEASE}\" \"${TGT_BUILD_COVERAGE}\")\n"
+	"file(MAKE_DIRECTORY \"${DIR_TMP_DL}\")\n"                                                                                         \
+	"if(is_multi_config)\n"                                                                                                            \
+	"\tforeach(config IN LISTS CMAKE_CONFIGURATION_TYPES)\n"                                                                           \
+	"\t\tstring(REPLACE \"$<CONFIG>\" \"${config}\" build_dir \"${TGT_BUILD}\")\n"                                                     \
+	"\t\tfile(MAKE_DIRECTORY \"${build_dir}\")\n"                                                                                      \
+	"\tendforeach()\n"                                                                                                                 \
+	"else()\n"                                                                                                                         \
+	"\tfile(MAKE_DIRECTORY \"${TGT_BUILD}\")\n"                                                                                        \
+	"endif()\n"
 
 #define EXPECTED_EXTERNAL_OUTPUT                                                                                                           \
-	"string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"                                         \
-	"string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"                                     \
-	"string(REPLACE \"$<CONFIG>\" \"Coverage\" DIR_OUT_EXT_FILE_COVERAGE \"${DIR_OUT_EXT_FILE}\")\n"
+	"if(is_multi_config)\n"                                                                                                            \
+	"\tforeach(config IN LISTS CMAKE_CONFIGURATION_TYPES)\n"                                                                           \
+	"\t\tstring(TOUPPER \"${config}\" config_upper)\n"                                                                                 \
+	"\t\tstring(REPLACE \"$<CONFIG>\" \"${config}\" location \"${DIR_OUT_EXT_FILE}\")\n"                                               \
+	"\t\tset_property(TARGET ${PN}_${TN} PROPERTY IMPORTED_LOCATION_${config_upper} \"${location}\")\n"                                \
+	"\tendforeach()\n"                                                                                                                 \
+	"else()\n"                                                                                                                         \
+	"\tset_property(TARGET ${PN}_${TN} PROPERTY IMPORTED_LOCATION \"${DIR_OUT_EXT_FILE}\")\n"                                          \
+	"endif()\n"
 
 typedef struct fail_after_s {
 	uint cnt;
@@ -85,7 +117,7 @@ TEST(gen_cmake_proj_build_dir)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_build_dir(&com, STRV("C")), 0);
 
-	char buf[6144] = {0};
+	char buf[7168] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("tmp/build/CMakeLists.txt"), &tmp);
@@ -140,23 +172,18 @@ TEST(gen_cmake_proj_build_dir)
 
 	EXPECT_STRN(tmp.data + 1093,
 		    "enable_testing()\n"
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
-		    "\tif(is_multi_config)\n"
-		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
-		    "\tendif()\n"
-		    "endif()\n"
+		    "" EXPECTED_CONFIGS ""
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
-		    "\t\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\t\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\t\tif(arch STREQUAL \"x86\")\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\t\telseif(arch STREQUAL \"host\")\n"
 		    "\t\t\t\tset(ARGS_ARCH \"\")\n"
 		    "\t\t\telse()\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A ${arch}\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A ${arch})\n"
 		    "\t\t\tendif()\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARGS_ARCH \"-DARCH=${arch}\")\n"
@@ -195,15 +222,15 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
 		    "else()\n"
-		    "\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
 		    "\t\t\tset(ARCH \"x86\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\telseif(CMAKE_GENERATOR_PLATFORM STREQUAL \"\")\n"
 		    "\t\t\tset(ARCH \"host\")\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARCH \"${CMAKE_GENERATOR_PLATFORM}\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A ${CMAKE_GENERATOR_PLATFORM}\")\n"
+		    "\t\t\tset(ARGS_ARCH -A ${CMAKE_GENERATOR_PLATFORM})\n"
 		    "\t\tendif()\n"
 		    "\tendif()\n"
 		    "\n"
@@ -224,9 +251,9 @@ TEST(gen_cmake_proj_build_dir)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    2406);
+		    3017);
 
-	EXPECT_STRN(tmp.data + 3499,
+	EXPECT_STRN(tmp.data + 4110,
 		    "" EXPECTED_TEST_TARGET ""
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
 		    "" EXPECTED_COVERAGE_BUILD ""
@@ -254,7 +281,7 @@ TEST(gen_cmake_proj_build_dir)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 3499);
+		    tmp.len - 4110);
 
 	t_gen_free(&com);
 
@@ -268,7 +295,7 @@ TEST(gen_cmake_proj_empty)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_empty(&com, STRV("C")), 0);
 
-	char buf[6144] = {0};
+	char buf[7168] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -323,23 +350,18 @@ TEST(gen_cmake_proj_empty)
 
 	EXPECT_STRN(tmp.data + 1087,
 		    "enable_testing()\n"
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
-		    "\tif(is_multi_config)\n"
-		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
-		    "\tendif()\n"
-		    "endif()\n"
+		    "" EXPECTED_CONFIGS ""
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
-		    "\t\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\t\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\t\tif(arch STREQUAL \"x86\")\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\t\telseif(arch STREQUAL \"host\")\n"
 		    "\t\t\t\tset(ARGS_ARCH \"\")\n"
 		    "\t\t\telse()\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A ${arch}\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A ${arch})\n"
 		    "\t\t\tendif()\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARGS_ARCH \"-DARCH=${arch}\")\n"
@@ -378,15 +400,15 @@ TEST(gen_cmake_proj_empty)
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
 		    "else()\n"
-		    "\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
 		    "\t\t\tset(ARCH \"x86\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\telseif(CMAKE_GENERATOR_PLATFORM STREQUAL \"\")\n"
 		    "\t\t\tset(ARCH \"host\")\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARCH \"${CMAKE_GENERATOR_PLATFORM}\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A ${CMAKE_GENERATOR_PLATFORM}\")\n"
+		    "\t\t\tset(ARGS_ARCH -A ${CMAKE_GENERATOR_PLATFORM})\n"
 		    "\t\tendif()\n"
 		    "\tendif()\n"
 		    "\n"
@@ -407,9 +429,9 @@ TEST(gen_cmake_proj_empty)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    2406);
+		    3017);
 
-	EXPECT_STRN(tmp.data + 3493,
+	EXPECT_STRN(tmp.data + 4104,
 		    "" EXPECTED_TEST_TARGET ""
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
 		    "" EXPECTED_COVERAGE_BUILD ""
@@ -437,7 +459,7 @@ TEST(gen_cmake_proj_empty)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 3493);
+		    tmp.len - 4104);
 
 	t_gen_free(&com);
 
@@ -451,7 +473,7 @@ TEST(gen_cmake_proj_name)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_name(&com, STRV("C")), 0);
 
-	char buf[6144] = {0};
+	char buf[7168] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -506,23 +528,18 @@ TEST(gen_cmake_proj_name)
 
 	EXPECT_STRN(tmp.data + 1091,
 		    "enable_testing()\n"
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
-		    "\tif(is_multi_config)\n"
-		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
-		    "\tendif()\n"
-		    "endif()\n"
+		    "" EXPECTED_CONFIGS ""
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
-		    "\t\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\t\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\t\tif(arch STREQUAL \"x86\")\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\t\telseif(arch STREQUAL \"host\")\n"
 		    "\t\t\t\tset(ARGS_ARCH \"\")\n"
 		    "\t\t\telse()\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A ${arch}\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A ${arch})\n"
 		    "\t\t\tendif()\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARGS_ARCH \"-DARCH=${arch}\")\n"
@@ -561,15 +578,15 @@ TEST(gen_cmake_proj_name)
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
 		    "else()\n"
-		    "\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
 		    "\t\t\tset(ARCH \"x86\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\telseif(CMAKE_GENERATOR_PLATFORM STREQUAL \"\")\n"
 		    "\t\t\tset(ARCH \"host\")\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARCH \"${CMAKE_GENERATOR_PLATFORM}\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A ${CMAKE_GENERATOR_PLATFORM}\")\n"
+		    "\t\t\tset(ARGS_ARCH -A ${CMAKE_GENERATOR_PLATFORM})\n"
 		    "\t\tendif()\n"
 		    "\tendif()\n"
 		    "\n"
@@ -590,9 +607,9 @@ TEST(gen_cmake_proj_name)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    2406);
+		    3017);
 
-	EXPECT_STRN(tmp.data + 3497,
+	EXPECT_STRN(tmp.data + 4108,
 		    "" EXPECTED_TEST_TARGET ""
 		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
 		    "" EXPECTED_COVERAGE_BUILD ""
@@ -620,7 +637,7 @@ TEST(gen_cmake_proj_name)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 3497);
+		    tmp.len - 4108);
 
 	t_gen_free(&com);
 
@@ -634,7 +651,7 @@ TEST(gen_cmake_proj_unknown)
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_unknown(&com, STRV("C")), 0);
 
-	char buf[8192] = {0};
+	char buf[9216] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("CMakeLists.txt"), &tmp);
@@ -689,23 +706,18 @@ TEST(gen_cmake_proj_unknown)
 
 	EXPECT_STRN(tmp.data + 1087,
 		    "enable_testing()\n"
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
-		    "\tif(is_multi_config)\n"
-		    "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
-		    "\tendif()\n"
-		    "endif()\n"
+		    "" EXPECTED_CONFIGS ""
 		    "\n"
 		    "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		    "\tinclude(ExternalProject)\n"
 		    "\tforeach(arch IN LISTS ARCHS)\n"
-		    "\t\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\t\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\t\tif(arch STREQUAL \"x86\")\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\t\telseif(arch STREQUAL \"host\")\n"
 		    "\t\t\t\tset(ARGS_ARCH \"\")\n"
 		    "\t\t\telse()\n"
-		    "\t\t\t\tset(ARGS_ARCH \"-A ${arch}\")\n"
+		    "\t\t\t\tset(ARGS_ARCH -A ${arch})\n"
 		    "\t\t\tendif()\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARGS_ARCH \"-DARCH=${arch}\")\n"
@@ -744,15 +756,15 @@ TEST(gen_cmake_proj_unknown)
 		    "\t\tendif()\n"
 		    "\tendforeach()\n"
 		    "else()\n"
-		    "\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		    "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		    "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
 		    "\t\t\tset(ARCH \"x86\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		    "\t\t\tset(ARGS_ARCH -A Win32)\n"
 		    "\t\telseif(CMAKE_GENERATOR_PLATFORM STREQUAL \"\")\n"
 		    "\t\t\tset(ARCH \"host\")\n"
 		    "\t\telse()\n"
 		    "\t\t\tset(ARCH \"${CMAKE_GENERATOR_PLATFORM}\")\n"
-		    "\t\t\tset(ARGS_ARCH \"-A ${CMAKE_GENERATOR_PLATFORM}\")\n"
+		    "\t\t\tset(ARGS_ARCH -A ${CMAKE_GENERATOR_PLATFORM})\n"
 		    "\t\tendif()\n"
 		    "\tendif()\n"
 		    "\n"
@@ -779,9 +791,9 @@ TEST(gen_cmake_proj_unknown)
 		    "]=])\n"
 		    "\n"
 		    "\tinclude(pkg.cmake)\n",
-		    2640);
+		    3251);
 
-	EXPECT_STRN(tmp.data + 3727,
+	EXPECT_STRN(tmp.data + 4338,
 		    "\tif(cbuild_tests)\n"
 		    "\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests.cmake\")\n"
 		    "\t\tset_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES \"${test_file}\")\n"
@@ -839,7 +851,7 @@ TEST(gen_cmake_proj_unknown)
 		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
 		    "\tendif()\n"
 		    "endif()\n",
-		    tmp.len - 3727);
+		    tmp.len - 4338);
 
 	fs_reads(&com.fs, STRV("pkg.cmake"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -892,9 +904,6 @@ TEST(gen_cmake_proj_exe)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -934,9 +943,6 @@ TEST(gen_cmake_proj_lib)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1024,10 +1030,6 @@ TEST(gen_cmake_proj_ext)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1070,9 +1072,6 @@ TEST(gen_cmake_proj_test)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1136,10 +1135,7 @@ TEST(gen_cmake_pkg_exe)
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY ${DIR_PROJ}bin/${ARCH}-Debug/bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG ${DIR_PROJ}bin/${ARCH}-Debug/bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE ${DIR_PROJ}bin/${ARCH}-Release/bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE ${DIR_PROJ}bin/${ARCH}-Coverage/bin/\n"
+		    "\tRUNTIME_OUTPUT_DIRECTORY ${DIR_PROJ}bin/${ARCH}-${CONFIG}/bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1180,9 +1176,6 @@ TEST(gen_cmake_pkg_exe_inc_priv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1222,9 +1215,6 @@ TEST(gen_cmake_pkg_exe_out)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -1265,9 +1255,6 @@ TEST(gen_cmake_pkg_exe_lib)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"lib\")\n"
 		    "set(TGT_OUT ${DIR_OUT_LIB})\n"
@@ -1283,9 +1270,6 @@ TEST(gen_cmake_pkg_exe_lib)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1328,9 +1312,6 @@ TEST(gen_cmake_pkg_exe_drv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"drv\")\n"
 		    "\n"
@@ -1386,7 +1367,7 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 	drv.fs		 = &com.fs;
 	EXPECT_EQ(drv.gen(&drv, &com.proj, STRV_NULL, STRV_NULL), 0);
 
-	char buf[8192] = {0};
+	char buf[9216] = {0};
 	str_t tmp      = STRB(buf, 0);
 
 	fs_reads(&com.fs, STRV("pkg.cmake"), &tmp);
@@ -1412,9 +1393,6 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"drv1\")\n"
 		    "\n"
@@ -1451,9 +1429,6 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1540,10 +1515,7 @@ TEST(gen_cmake_pkg_lib)
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY ${DIR_PROJ}bin/${ARCH}-Debug/lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG ${DIR_PROJ}bin/${ARCH}-Debug/lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE ${DIR_PROJ}bin/${ARCH}-Release/lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE ${DIR_PROJ}bin/${ARCH}-Coverage/lib/\n"
+		    "\tARCHIVE_OUTPUT_DIRECTORY ${DIR_PROJ}bin/${ARCH}-${CONFIG}/lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1585,9 +1557,6 @@ TEST(gen_cmake_pkg_lib_inc)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1647,9 +1616,6 @@ TEST(gen_cmake_pkg_lib_src_inc)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1691,9 +1657,6 @@ TEST(gen_cmake_pkg_lib_inc_priv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1734,9 +1697,6 @@ TEST(gen_cmake_pkg_lib_out)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -1778,9 +1738,6 @@ TEST(gen_cmake_pkg_lib_drv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"drv\")\n"
@@ -1976,9 +1933,6 @@ TEST(gen_cmake_pkg_drv_lib)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"drv\")\n"
@@ -2032,9 +1986,6 @@ TEST(gen_cmake_pkg_test)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2077,9 +2028,6 @@ TEST(gen_cmake_pkg_test_inc_priv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2121,9 +2069,6 @@ TEST(gen_cmake_pkg_test_out)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2164,9 +2109,6 @@ TEST(gen_cmake_pkg_test_lib)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"test\")\n"
@@ -2185,9 +2127,6 @@ TEST(gen_cmake_pkg_test_lib)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2230,9 +2169,6 @@ TEST(gen_cmake_pkg_test_drv)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n"
 		    "set(TN \"\")\n"
 		    "\n"
@@ -2303,9 +2239,6 @@ TEST(gen_cmake_pkg_test_drv_inc)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE test/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE test/\n"
 		    ")\n"
 		    "set(TN \"\")\n"
 		    "\n"
@@ -2356,9 +2289,6 @@ TEST(gen_cmake_pkg_multi)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2383,9 +2313,6 @@ TEST(gen_cmake_pkg_multi)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2425,9 +2352,6 @@ TEST(gen_cmake_pkg_depends)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2454,9 +2378,6 @@ TEST(gen_cmake_pkg_depends)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2496,9 +2417,6 @@ TEST(gen_cmake_pkg_rdepends)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2525,9 +2443,6 @@ TEST(gen_cmake_pkg_rdepends)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2554,9 +2469,6 @@ TEST(gen_cmake_pkg_rdepends)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2583,9 +2495,6 @@ TEST(gen_cmake_pkg_rdepends)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n",
 		    tmp.len);
 
@@ -2638,10 +2547,6 @@ TEST(gen_cmake_pkg_ext_unknown)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2713,10 +2618,6 @@ TEST(gen_cmake_pkg_ext_uri)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2759,6 +2660,7 @@ TEST(gen_cmake_pkg_ext_cmd)
 		    "" EXPECTED_EXTERNAL_BUILD ""
 		    "add_custom_target(${PN}_${TN}_build\n"
 		    "\tALL\n"
+		    "\tBYPRODUCTS \"${DIR_OUT_EXT_FILE}\"\n"
 		    "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
 		    "\tCOMMAND ${TGT_PREP}\n"
 		    "\tCOMMAND ${TGT_CONF}\n"
@@ -2770,10 +2672,6 @@ TEST(gen_cmake_pkg_ext_cmd)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2828,10 +2726,6 @@ TEST(gen_cmake_pkg_ext_out)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -2886,10 +2780,6 @@ TEST(gen_cmake_pkg_ext_inc)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tINTERFACE_INCLUDE_DIRECTORIES ${DIR_TMP_EXT_PKG_SRC_ROOT}include\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2945,10 +2835,6 @@ TEST(gen_cmake_pkg_ext_lib)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3003,10 +2889,6 @@ TEST(gen_cmake_pkg_ext_exe)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3078,10 +2960,6 @@ TEST(gen_cmake_pkg_ext_zip)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3153,10 +3031,6 @@ TEST(gen_cmake_pkg_ext_tar)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3197,9 +3071,6 @@ TEST(gen_cmake_pkg_ext_dep_lib)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tARCHIVE_OUTPUT_DIRECTORY lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_DEBUG lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_RELEASE lib/\n"
-		    "\tARCHIVE_OUTPUT_DIRECTORY_COVERAGE lib/\n"
 		    "\tPREFIX \"\"\n"
 		    ")\n"
 		    "set(TN \"ext\")\n"
@@ -3229,10 +3100,6 @@ TEST(gen_cmake_pkg_ext_dep_lib)
 		    "target_link_libraries(${PN}_${TN} INTERFACE _lib)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);
@@ -3273,9 +3140,6 @@ TEST(gen_cmake_pkg_ext_dep_exe)
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    "\tRUNTIME_OUTPUT_DIRECTORY bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_DEBUG bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_RELEASE bin/\n"
-		    "\tRUNTIME_OUTPUT_DIRECTORY_COVERAGE bin/\n"
 		    ")\n"
 		    "set(TN \"ext\")\n"
 		    "set(TGT_SRC ${DIR_TMP_EXT_PKG_SRC_ROOT})\n"
@@ -3304,10 +3168,6 @@ TEST(gen_cmake_pkg_ext_dep_exe)
 		    "add_dependencies(${PN}_${TN} ${PN}_${TN}_build)\n"
 		    "" EXPECTED_EXTERNAL_OUTPUT ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
-		    "\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-		    "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-		    "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
 		    tmp.len);

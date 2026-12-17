@@ -120,7 +120,7 @@ jobs:
         run: |
           chmod +x bin/${{ matrix.arch }}-Release/bin/build
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib lcov
+          sudo apt-get install -y gcc-multilib lcov ninja-build
 
       - name: Test release CLI
         if: matrix.arch == 'x64'
@@ -153,23 +153,13 @@ jobs:
 
       - *bootstrap-permissions
 
-      - name: Install coverage and CLI test tools
+      - name: Install coverage tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y lcov ninja-build
+          sudo apt-get install -y lcov
 
-      - name: Build CLI and collect library coverage
-        run: ./bin/bootstrap/build -g M -a host -c Coverage -t "all cov" -O 0
-
-      - name: Collect CLI coverage and merge library hits
-        run: |
-          python3 scripts/test-cli.py ./bin/host-Coverage/bin/build
-          lcov --capture --directory bin/host-Coverage/int/build/src --output-file bin/host-Coverage/int/build/lcov.info
-          lcov --capture --directory bin/host-Coverage/int/cbuild/src --directory bin/host-Coverage/drivers/cbuild \
-            --output-file "$RUNNER_TEMP/cbuild-cli.info"
-          lcov --add-tracefile bin/host-Coverage/int/cbuild/lcov.info --add-tracefile "$RUNNER_TEMP/cbuild-cli.info" \
-            --output-file "$RUNNER_TEMP/cbuild.info"
-          mv "$RUNNER_TEMP/cbuild.info" bin/host-Coverage/int/cbuild/lcov.info
+      - name: Collect library coverage
+        run: ./bin/bootstrap/build -g M -a host -c Coverage -t cov -O 0
 
       - name: Publish coverage
         uses: coverallsapp/github-action@v2
@@ -181,12 +171,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sanitizer: [address, undefined]
+        generator: [M, C]
+        config: [ASan, UBSan]
     env:
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-      CFLAGS_Sanitize: -O1 -g -fno-omit-frame-pointer -fsanitize=${{ matrix.sanitizer }}
-      LDFLAGS_Sanitize: -fsanitize=${{ matrix.sanitizer }}
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
 
     steps:
       - *checkout
@@ -194,21 +184,19 @@ jobs:
       - *linux-bootstrap
       - *bootstrap-permissions
 
-      - name: Generate Makefiles
-        run: ./bin/bootstrap/build -S -g M
-
       - name: Build instrumented CLI and test suites
         id: build
-        run: make -C tmp/build -j2 CONFIGS=Sanitize all
+        run: ./bin/bootstrap/build -g ${{ matrix.generator }} -c ${{ matrix.config }} -t all
 
       - name: Run project and dependency tests
-        run: make -C tmp/build --keep-going CONFIGS=Sanitize test
+        run: ./bin/bootstrap/build -C -g ${{ matrix.generator }} -c ${{ matrix.config }} -t test
 
       - name: Exercise the instrumented CLI
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          python3 scripts/test-cli.py ./bin/host-Sanitize/bin/build
-          ./bin/host-Sanitize/bin/build -p examples/20_local_extern -g M -O 0
+          cli=./bin/host-${{ matrix.config }}/bin/build
+          python3 scripts/test-cli.py "$cli"
+          "$cli" -p examples/20_local_extern -g ${{ matrix.generator }} -O 0
 
   release:
     needs: [coverage, sanitize, test]

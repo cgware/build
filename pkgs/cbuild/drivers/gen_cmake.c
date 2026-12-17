@@ -3,6 +3,7 @@
 #include "log.h"
 #include "path.h"
 #include "proj_graph.h"
+#include "sanitizers.h"
 #include "vars.h"
 
 static void resolve_var(const vars_t *vars, strv_t var, const strv_t *values, str_t *buf)
@@ -473,11 +474,15 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 	case TARGET_TYPE_EXT: {
 		fs_writes(fs,
 			  f,
-			  STRV("string(REPLACE \"$<CONFIG>\" \"Debug\" TGT_BUILD_DEBUG \"${TGT_BUILD}\")\n"
-			       "string(REPLACE \"$<CONFIG>\" \"Release\" TGT_BUILD_RELEASE \"${TGT_BUILD}\")\n"
-			       "string(REPLACE \"$<CONFIG>\" \"Coverage\" TGT_BUILD_COVERAGE \"${TGT_BUILD}\")\n"
-			       "file(MAKE_DIRECTORY \"${DIR_TMP_DL}\" \"${TGT_BUILD_DEBUG}\" "
-			       "\"${TGT_BUILD_RELEASE}\" \"${TGT_BUILD_COVERAGE}\")\n"));
+			  STRV("file(MAKE_DIRECTORY \"${DIR_TMP_DL}\")\n"
+			       "if(is_multi_config)\n"
+			       "\tforeach(config IN LISTS CMAKE_CONFIGURATION_TYPES)\n"
+			       "\t\tstring(REPLACE \"$<CONFIG>\" \"${config}\" build_dir \"${TGT_BUILD}\")\n"
+			       "\t\tfile(MAKE_DIRECTORY \"${build_dir}\")\n"
+			       "\tendforeach()\n"
+			       "else()\n"
+			       "\tfile(MAKE_DIRECTORY \"${TGT_BUILD}\")\n"
+			       "endif()\n"));
 
 		strv_t uri = proj_get_str(proj, pkg->strs + PKG_STR_URI);
 		if (uri.len > 0) {
@@ -492,11 +497,14 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 				       "\"${DIR_TMP_EXT_PKG_SRC}\")\n"));
 		}
 
+		fs_writes(fs, f, STRV("add_custom_target(${PN}_${TN}_build\n\tALL\n"));
+		if (proj_get_str(proj, target->strs + TGT_STR_TGT).len > 0) {
+			fs_writes(fs, f, STRV("\tBYPRODUCTS \"${DIR_OUT_EXT_FILE}\"\n"));
+		}
+
 		fs_writes(fs,
 			  f,
-			  STRV("add_custom_target(${PN}_${TN}_build\n"
-			       "\tALL\n"
-			       "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
+			  STRV("\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\"\n"
 			       "\tCOMMAND ${TGT_PREP}\n"
 			       "\tCOMMAND ${TGT_CONF}\n"
 			       "\tCOMMAND ${TGT_COMP}\n"
@@ -609,87 +617,41 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 			       "\tCOMMAND ${CMAKE_COMMAND} -Dtarget=${PN}_${TN} -P \"${cbuild_progress_script}\" VERBATIM)\n"));
 	}
 
-	strv_t values[__VARS_CNT] = {0};
-
 	if (target->type == TARGET_TYPE_EXT) {
 		fs_writes(fs,
 			  f,
-			  STRV("string(REPLACE \"$<CONFIG>\" \"Debug\" DIR_OUT_EXT_FILE_DEBUG \"${DIR_OUT_EXT_FILE}\")\n"
-			       "string(REPLACE \"$<CONFIG>\" \"Release\" DIR_OUT_EXT_FILE_RELEASE \"${DIR_OUT_EXT_FILE}\")\n"
-			       "string(REPLACE \"$<CONFIG>\" \"Coverage\" DIR_OUT_EXT_FILE_COVERAGE "
-			       "\"${DIR_OUT_EXT_FILE}\")\n"));
+			  STRV("if(is_multi_config)\n"
+			       "\tforeach(config IN LISTS CMAKE_CONFIGURATION_TYPES)\n"
+			       "\t\tstring(TOUPPER \"${config}\" config_upper)\n"
+			       "\t\tstring(REPLACE \"$<CONFIG>\" \"${config}\" location \"${DIR_OUT_EXT_FILE}\")\n"
+			       "\t\tset_property(TARGET ${PN}_${TN} PROPERTY IMPORTED_LOCATION_${config_upper} \"${location}\")\n"
+			       "\tendforeach()\n"
+			       "else()\n"
+			       "\tset_property(TARGET ${PN}_${TN} PROPERTY IMPORTED_LOCATION \"${DIR_OUT_EXT_FILE}\")\n"
+			       "endif()\n"));
 	}
 
 	fs_writes(fs, f, STRV("set_target_properties(${PN}_${TN} PROPERTIES\n"));
 
-	if (target->type == TARGET_TYPE_EXT) {
-		fs_writes(fs,
-			  f,
-			  STRV("\tIMPORTED_LOCATION ${DIR_OUT_EXT_FILE_DEBUG}\n"
-			       "\tIMPORTED_LOCATION_DEBUG ${DIR_OUT_EXT_FILE_DEBUG}\n"
-			       "\tIMPORTED_LOCATION_RELEASE ${DIR_OUT_EXT_FILE_RELEASE}\n"
-			       "\tIMPORTED_LOCATION_COVERAGE ${DIR_OUT_EXT_FILE_COVERAGE}\n"));
-
-		if (target->out_type == TARGET_TGT_TYPE_LIB && inc.len > 0) {
-			fs_writes(fs, f, STRV("\tINTERFACE_INCLUDE_DIRECTORIES ${DIR_TMP_EXT_PKG_SRC_ROOT}"));
-			fs_writes(fs, f, inc);
-			fs_writes(fs, f, STRV("\n"));
-		}
+	if (target->type == TARGET_TYPE_EXT && target->out_type == TARGET_TGT_TYPE_LIB && inc.len > 0) {
+		fs_writes(fs, f, STRV("\tINTERFACE_INCLUDE_DIRECTORIES ${DIR_TMP_EXT_PKG_SRC_ROOT}"));
+		fs_writes(fs, f, inc);
+		fs_writes(fs, f, STRV("\n"));
 	}
 
 	fs_writes(fs, f, STRV("\tOUTPUT_NAME \"${PN}\"\n"));
 
-	path_t outdir = {0};
-
-	struct {
-		strv_t name;
-		strv_t config;
-	} props[__TARGET_TYPE_MAX][4] = {
-		[TARGET_TYPE_EXE] =
-			{
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY"), STRVT("Debug")},
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY_DEBUG"), STRVT("Debug")},
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY_RELEASE"), STRVT("Release")},
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY_COVERAGE"), STRVT("Coverage")},
-			},
-		[TARGET_TYPE_LIB] =
-			{
-				{STRVT("ARCHIVE_OUTPUT_DIRECTORY"), STRVT("Debug")},
-				{STRVT("ARCHIVE_OUTPUT_DIRECTORY_DEBUG"), STRVT("Debug")},
-				{STRVT("ARCHIVE_OUTPUT_DIRECTORY_RELEASE"), STRVT("Release")},
-				{STRVT("ARCHIVE_OUTPUT_DIRECTORY_COVERAGE"), STRVT("Coverage")},
-			},
-		[TARGET_TYPE_TST] =
-			{
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY"), STRVT("Debug")},
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY_DEBUG"), STRVT("Debug")},
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY_RELEASE"), STRVT("Release")},
-				{STRVT("RUNTIME_OUTPUT_DIRECTORY_COVERAGE"), STRVT("Coverage")},
-			},
-	};
-
-	size_t props_cnt = sizeof(props[target->type]) / sizeof(props[target->type][0]);
-
-	for (size_t i = 0; i < props_cnt; i++) {
-		if (props[target->type]->name.data == NULL) {
-			continue;
-		}
-
-		fs_writes(fs, f, STRV("\t"));
-		fs_writes(fs, f, props[target->type][i].name);
-		fs_writes(fs, f, STRV(" "));
-		values[CONFIG] = props[target->type][i].config;
-		resolve_dir(proj, vars, values, target->type, buf, &outdir);
+	if (target->type == TARGET_TYPE_EXE || target->type == TARGET_TYPE_TST || target->type == TARGET_TYPE_LIB) {
+		path_t outdir = {0};
+		resolve_dir(proj, vars, svalues, target->type, buf, &outdir);
+		fs_writes(
+			fs, f, target->type == TARGET_TYPE_LIB ? STRV("\tARCHIVE_OUTPUT_DIRECTORY ") : STRV("\tRUNTIME_OUTPUT_DIRECTORY "));
 		fs_writes(fs, f, STRVS(outdir));
 		fs_writes(fs, f, STRV("\n"));
 	}
 
-	switch (target->type) {
-	case TARGET_TYPE_LIB:
+	if (target->type == TARGET_TYPE_LIB) {
 		fs_writes(fs, f, STRV("\tPREFIX \"\"\n"));
-		break;
-	default:
-		break;
 	}
 
 	fs_writes(fs, f, STRV(")\n"));
@@ -959,23 +921,36 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		  f,
 		  STRV("\n"
 		       "enable_testing()\n"
-		       "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
+		       "if(MSVC)\n"
+		       "\tset(CMAKE_C_FLAGS_ASAN \"/Zi /fsanitize=address\")\n"
+		       "\tset(CMAKE_EXE_LINKER_FLAGS_ASAN \"/DEBUG /INCREMENTAL:NO\")\n"
+		       "\tset(extra_configs ASan)\n"
+		       "elseif(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
 		       "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
-		       "\tif(is_multi_config)\n"
-		       "\t\tlist(APPEND CMAKE_CONFIGURATION_TYPES Coverage)\n"
+		       "\tset(CMAKE_C_FLAGS_ASAN \"" ASAN_CFLAGS "\")\n"
+		       "\tset(CMAKE_C_FLAGS_UBSAN \"" UBSAN_CFLAGS "\")\n"
+		       "\tset(extra_configs Coverage ASan UBSan)\n"
+		       "endif()\n"
+		       "foreach(config IN ITEMS ASan UBSan)\n"
+		       "\tif(config IN_LIST CONFIGS AND NOT config IN_LIST extra_configs)\n"
+		       "\t\tmessage(FATAL_ERROR \"${config} is unsupported by ${CMAKE_C_COMPILER_ID}\")\n"
 		       "\tendif()\n"
+		       "endforeach()\n"
+		       "if(is_multi_config)\n"
+		       "\tlist(APPEND CMAKE_CONFIGURATION_TYPES ${extra_configs})\n"
+		       "\tlist(REMOVE_DUPLICATES CMAKE_CONFIGURATION_TYPES)\n"
 		       "endif()\n"
 		       "\n"
 		       "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
 		       "\tinclude(ExternalProject)\n"
 		       "\tforeach(arch IN LISTS ARCHS)\n"
-		       "\t\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		       "\t\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		       "\t\t\tif(arch STREQUAL \"x86\")\n"
-		       "\t\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		       "\t\t\t\tset(ARGS_ARCH -A Win32)\n"
 		       "\t\t\telseif(arch STREQUAL \"host\")\n"
 		       "\t\t\t\tset(ARGS_ARCH \"\")\n"
 		       "\t\t\telse()\n"
-		       "\t\t\t\tset(ARGS_ARCH \"-A ${arch}\")\n"
+		       "\t\t\t\tset(ARGS_ARCH -A ${arch})\n"
 		       "\t\t\tendif()\n"
 		       "\t\telse()\n"
 		       "\t\t\tset(ARGS_ARCH \"-DARCH=${arch}\")\n"
@@ -1014,15 +989,15 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "\t\tendif()\n"
 		       "\tendforeach()\n"
 		       "else()\n"
-		       "\tif (CMAKE_GENERATOR MATCHES \"Visual Studio 17 2022\")\n"
+		       "\tif (CMAKE_GENERATOR MATCHES \"^Visual Studio \")\n"
 		       "\t\tif(CMAKE_GENERATOR_PLATFORM STREQUAL \"Win32\")\n"
 		       "\t\t\tset(ARCH \"x86\")\n"
-		       "\t\t\tset(ARGS_ARCH \"-A Win32\")\n"
+		       "\t\t\tset(ARGS_ARCH -A Win32)\n"
 		       "\t\telseif(CMAKE_GENERATOR_PLATFORM STREQUAL \"\")\n"
 		       "\t\t\tset(ARCH \"host\")\n"
 		       "\t\telse()\n"
 		       "\t\t\tset(ARCH \"${CMAKE_GENERATOR_PLATFORM}\")\n"
-		       "\t\t\tset(ARGS_ARCH \"-A ${CMAKE_GENERATOR_PLATFORM}\")\n"
+		       "\t\t\tset(ARGS_ARCH -A ${CMAKE_GENERATOR_PLATFORM})\n"
 		       "\t\tendif()\n"
 		       "\tendif()\n"
 		       "\n"));

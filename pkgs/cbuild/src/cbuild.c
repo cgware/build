@@ -150,8 +150,10 @@ static int configure_cmake(const runner_t *runner, const char *build_path, const
 	return runner->run(runner->user, argv, BUILD_CONFIGURE_CMAKE);
 }
 
-static int compile_cmake(const runner_t *runner, const char *build_path, strv_t targets, strv_t configurations, int visual_studio)
+static int compile_cmake(const runner_t *runner, const char *build_path, strv_t targets, strv_t configurations, strv_t generator)
 {
+	int visual_studio = strv_starts_with(generator, STRV("Visual Studio "));
+	int multi_config  = visual_studio || strv_eq(generator, STRV("Ninja Multi-Config")) || strv_eq(generator, STRV("Xcode"));
 	str_t configs = strn(configurations.len ? configurations.data : "", configurations.len, configurations.len + 1);
 	if (!configs.data) {
 		return 1;
@@ -161,7 +163,7 @@ static int compile_cmake(const runner_t *runner, const char *build_path, strv_t 
 	const char *config = next_word(&configs, &off);
 	int ret;
 	do {
-		int use_config	      = visual_studio && config;
+		int use_config	      = multi_config && config;
 		const char *options[] = {"cmake",
 					 "-E",
 					 "env",
@@ -173,7 +175,7 @@ static int compile_cmake(const runner_t *runner, const char *build_path, strv_t 
 					 use_config ? config : NULL,
 					 targets.len ? "--target" : NULL};
 		ret = run_targets(runner, options, sizeof(options) / sizeof(options[0]), targets, visual_studio, BUILD_COMPILE_CMAKE);
-	} while (!ret && visual_studio && (config = next_word(&configs, &off)));
+	} while (!ret && multi_config && (config = next_word(&configs, &off)));
 
 	str_free(&configs);
 
@@ -213,7 +215,7 @@ int cbuild_compile(const cbuild_options_t *options, const gen_driver_t *driver, 
 			str_free(&backend);
 		}
 		if (!ret) {
-			ret = compile_cmake(&runner, generator.data, options->targets, conf, strv_eq(name, STRV(CMAKE_VISUAL_STUDIO)));
+			ret = compile_cmake(&runner, generator.data, options->targets, conf, name);
 		}
 	}
 	str_free(&arch_arg);

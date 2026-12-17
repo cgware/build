@@ -48,6 +48,26 @@ optional `unresolved` array for references that could not be resolved.
 Both `validate` and `doctor` exit nonzero for incomplete projects. Diagnostics
 go to standard error.
 
+## Run tests with sanitizers
+
+Select `ASan` for AddressSanitizer or `UBSan` for UndefinedBehaviorSanitizer.
+Both Make and CMake support these configurations with GCC and Clang when
+the corresponding sanitizer runtime is installed.
+
+```sh
+build -g M -c ASan -t "all test"
+build -g C -c UBSan -t "all test"
+```
+
+Use `-c "ASan UBSan"` to run both configurations in one invocation.
+Host builds write to `bin/host-ASan/` and `bin/host-UBSan/`. Both include
+debug symbols and preserve frame pointers. UBSan stops on the first error.
+On Linux, CI sets `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` to check
+for leaks at process exit.
+
+With MSVC, the CMake generator supports `ASan` when the AddressSanitizer
+component is installed. MSVC does not support `UBSan`.
+
 ## Collect coverage
 
 With GCC, LCOV and genhtml installed, run `build -t cov -O 0` to generate

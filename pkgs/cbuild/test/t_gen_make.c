@@ -127,10 +127,14 @@ TEST(gen_make_proj_build_dir)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -245,10 +249,14 @@ TEST(gen_make_proj_empty)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -363,10 +371,14 @@ TEST(gen_make_proj_name)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -481,10 +493,14 @@ TEST(gen_make_proj_unknown)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -612,10 +628,14 @@ TEST(gen_make_proj_exe)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -632,8 +652,8 @@ TEST(gen_make_proj_exe)
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3253);
-	EXPECT_STRN(tmp.data + 3253,
+		    3491);
+	EXPECT_STRN(tmp.data + 3491,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -679,7 +699,7 @@ TEST(gen_make_proj_exe)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3253);
+		    tmp.len - 3491);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -778,10 +798,14 @@ TEST(gen_make_proj_lib)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -798,9 +822,9 @@ TEST(gen_make_proj_lib)
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3253);
+		    3491);
 
-	EXPECT_STRN(tmp.data + 3253,
+	EXPECT_STRN(tmp.data + 3491,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -845,7 +869,7 @@ TEST(gen_make_proj_lib)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3253);
+		    tmp.len - 3491);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -961,10 +985,14 @@ TEST(gen_make_proj_ext)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -981,9 +1009,9 @@ TEST(gen_make_proj_ext)
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
 		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3253);
+		    3491);
 
-	EXPECT_STRN(tmp.data + 3253,
+	EXPECT_STRN(tmp.data + 3491,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -1035,7 +1063,7 @@ TEST(gen_make_proj_ext)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3253);
+		    tmp.len - 3491);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -1141,10 +1169,14 @@ TEST(gen_make_proj_test)
 		    "CFLAGS_Release :=\n"
 		    "CFLAGS_Coverage := $(CFLAGS_Debug)\n"
 		    "CFLAGS_COV_Coverage := -coverage\n"
+		    "CFLAGS_ASan := -O1 -g -fno-omit-frame-pointer -fsanitize=address\n"
+		    "CFLAGS_UBSan := -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\n"
 		    "LDFLAGS :=\n"
 		    "LDFLAGS_Debug :=\n"
 		    "LDFLAGS_Release :=\n"
 		    "LDFLAGS_Coverage := -coverage\n"
+		    "LDFLAGS_ASan := -fsanitize=address\n"
+		    "LDFLAGS_UBSan := -fsanitize=undefined\n"
 		    "\n"
 		    "PKGSRC_C = $(filter-out $(DIR_PKG_SRC)windows/%,$(shell find $(DIR_PKG_SRC) -type f -name '*.c' 2>/dev/null))\n"
 		    "PKGSRC_H = $(shell find $(DIR_PKG_SRC) -type f -name '*.h' 2>/dev/null)\n"
@@ -1172,8 +1204,8 @@ TEST(gen_make_proj_test)
 		    "cbuild_run = $(if $(CBUILD_LAUNCHER),\"$$CBUILD_LAUNCHER\" --run)\n"
 		    "COV_PROFILE_DIR = $(abspath $(DIR_OUT_INT)$(PN)/cov)\n"
 		    "\n",
-		    3795);
-	EXPECT_STRN(tmp.data + 3795,
+		    4033);
+	EXPECT_STRN(tmp.data + 4033,
 		    "define _test\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_TST_FILE)\n"
 		    "\n"
@@ -1271,7 +1303,7 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _cov,$(a),$(c)))))\n"
 		    "\n",
-		    tmp.len - 3795);
+		    tmp.len - 4033);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
