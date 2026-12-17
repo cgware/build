@@ -147,16 +147,18 @@ static int ensure_tmp(fs_t *fs, strv_t dir)
 	path_init(&path, dir);
 
 	path_push(&path, STRV("tmp"));
-	if (!fs_isdir(fs, STRVS(path))) {
-		fs_mkdir(fs, STRVS(path));
+	if (!fs_isdir(fs, STRVS(path)) && fs_mkdir(fs, STRVS(path))) {
+		return 1;
 	}
 
 	path_push(&path, STRV(".gitignore"));
 	if (!fs_isfile(fs, STRVS(path))) {
 		void *f;
-		fs_open(fs, STRVS(path), "w", &f);
-		fs_writes(fs, f, STRV("*"));
-		fs_close(fs, f);
+		if (fs_open(fs, STRVS(path), "w", &f)) {
+			return 1;
+		}
+		int ret = fs_writes(fs, f, STRV("*"));
+		return fs_close(fs, f) || ret;
 	}
 
 	return 0;
@@ -171,38 +173,60 @@ static strv_t config_sync_plan_get_str(const config_sync_plan_t *plan, uint id)
 	return strbuf_get(&plan->strs, id);
 }
 
-static int config_sync_plan_add_develop_uri(str_t *buf, strv_t uri)
+static str_t clone_uri(strv_t uri, config_fs_mode_t mode)
 {
 	strv_t scheme = STRV("https://");
 	strv_t suffix = STRV(".git");
-
-	if (uri.len <= scheme.len + suffix.len || strv_cmpn(uri, scheme, scheme.len) ||
-	    strv_cmpn(STRVN(&uri.data[uri.len - suffix.len], suffix.len), suffix, suffix.len)) {
-		return 1;
+	if (mode == CONFIG_FS_DEVELOP && uri.len > scheme.len + suffix.len && strv_starts_with(uri, scheme) &&
+	    strv_eq(strv_skip(uri, uri.len - suffix.len), suffix)) {
+		strv_t host, path;
+		strv_lsplit(strv_skip(uri, scheme.len), '/', &host, &path);
+		if (host.len && path.len) {
+			return strf("git@%.*s:%.*s", (int)host.len, host.data, (int)path.len, path.data);
+		}
 	}
 
-	strv_t host = STRV_NULL;
-	strv_t path = STRV_NULL;
-	strv_lsplit(STRVN(&uri.data[scheme.len], uri.len - scheme.len), '/', &host, &path);
-	if (host.len == 0 || path.data == NULL || path.len == 0) {
-		return 1;
-	}
-
-	str_cat(buf, STRV("git@"));
-	str_cat(buf, host);
-	str_cat(buf, STRV(":"));
-	str_cat(buf, path);
-
-	return 0;
+	return strn(uri.data, uri.len, uri.len + 1);
 }
 
-static void config_sync_plan_add_clone_uri(str_t *buf, strv_t uri, int develop)
+static cerr_t read_git_output(FILE *stream, void *user)
 {
-	if (develop && config_sync_plan_add_develop_uri(buf, uri) == 0) {
-		return;
+	dst_t *dst = user;
+	char buf[4096];
+	size_t len;
+	while ((len = fread(buf, 1, sizeof(buf), stream)) > 0) {
+		dst->off += dputs(*dst, STRVN(buf, len));
+	}
+	return ferror(stream) ? CERR_DESC : CERR_OK;
+}
+
+static int clone_dependency(proc_t *proc, strv_t uri, const char *path, config_fs_mode_t mode, dst_t dst)
+{
+	if (!uri.len || strv_find(uri, STRV("\0"))) {
+		dputf(dst, "Invalid Git repository for '%s'\n", path);
+		return 1;
 	}
 
-	str_cat(buf, uri);
+	str_t remote = clone_uri(uri, mode);
+	if (!remote.data) {
+		dputf(dst, "Cannot allocate Git repository URL for '%s'\n", path);
+		return 1;
+	}
+
+	log_info("cbuild.config", "cloning package into '%s'", path);
+	const char *argv[] = {"git", "clone", "--", remote.data, path, NULL};
+	int code;
+	cerr_t err = proc_run_capture(proc, argv, read_git_output, &dst, &code);
+	str_free(&remote);
+	if (err != CERR_OK) {
+		dputf(dst, "Cannot run git clone for '%s': %s\n", path, cerr_str(err));
+		return 1;
+	}
+	if (code != 0) {
+		dputf(dst, "git clone for '%s' exited with code %d\n", path, code);
+		return 1;
+	}
+	return 0;
 }
 
 static int config_sync_plan_sync_local(config_sync_plan_t *queue, fs_t *fs, strv_t proj_path, strv_t parent, strv_t entry)
@@ -244,21 +268,19 @@ static int config_sync_plan_sync_local(config_sync_plan_t *queue, fs_t *fs, strv
 }
 
 static int config_sync_plan_sync_ext(config_sync_plan_t *queue, const config_sync_item_t *item, fs_t *fs, proc_t *proc, strv_t proj_path,
-				     config_fs_mode_t mode, str_t *buf, strbuf_t *missing)
+				     config_fs_mode_t mode, dst_t dst, strbuf_t *missing)
 {
 	strv_t uri  = config_sync_plan_get_str(queue, item->uri);
 	strv_t name = config_sync_plan_get_str(queue, item->name);
 
-	path_t dir = {0};
-	path_init(&dir, STRV("tmp"));
-	path_push(&dir, STRV("ext"));
-	path_push(&dir, name);
-	path_push(&dir, STRV(""));
-
-	path_t path = {0};
-	path_init(&path, proj_path);
-	path_push(&path, STRVS(dir));
-	size_t path_len = path.len;
+	path_t dir, path;
+	path_init(&dir, STRV("tmp/ext/"));
+	if (!name.len || strv_find(name, STRV("\0")) || dir.len + name.len + 2 > sizeof(dir.data) || !path_push(&dir, name) ||
+	    !path_push(&dir, STRV("")) || !path_init(&path, proj_path) || path.len + dir.len + 2 > sizeof(path.data) ||
+	    !path_push(&path, STRVS(dir))) {
+		dputf(dst, "Invalid Git dependency path for '%.*s'\n", (int)name.len, name.data ? name.data : "");
+		return 1;
+	}
 
 	if (mode == CONFIG_FS_OFFLINE) {
 		if (fs_isdir(fs, STRVS(path))) {
@@ -272,34 +294,24 @@ static int config_sync_plan_sync_ext(config_sync_plan_t *queue, const config_syn
 		return strbuf_add(missing, name, NULL);
 	}
 
-	ensure_tmp(fs, proj_path);
-	if (!fs_isdir(fs, STRVS(path))) {
-		fs_mkpath(fs, proj_path, STRVS(dir));
-	}
-
-	path_push(&path, STRV(".git"));
-	if (!fs_isdir(fs, STRVS(path))) {
-		path.len = path_len;
-		if (buf) {
-			buf->len = 0;
-			str_cat(buf, STRV("git clone "));
-			size_t uri_start = buf->len;
-			config_sync_plan_add_clone_uri(buf, uri, mode == CONFIG_FS_DEVELOP);
-			size_t uri_len = buf->len - uri_start;
-			str_cat(buf, STRV(" "));
-			str_cat(buf, STRVS(path));
-			if (proc) {
-				log_info("cbuild", "config", NULL, "cloning package: %.*s", uri_len, &buf->data[uri_start]);
-				proc_cmd(proc, STRVS(*buf));
-			}
-		}
-	}
-
-	if (config_sync_plan_add_dir_ref(queue, STRVS(dir), item->name)) {
+	size_t path_len = path.len;
+	if (!path_push(&path, STRV(".git"))) {
+		dputf(dst, "Git dependency path is too long: '%s'\n", path.data);
 		return 1;
 	}
 
-	return 0;
+	int cached = fs_isdir(fs, STRVS(path)) || fs_isfile(fs, STRVS(path));
+	path_set_len(&path, path_len);
+	if (ensure_tmp(fs, proj_path) || (!fs_isdir(fs, STRVS(path)) && fs_mkpath(fs, proj_path, STRVS(dir)))) {
+		dputf(dst, "Cannot prepare Git dependency directory '%s'\n", path.data);
+		return 1;
+	}
+
+	if (proc && !cached && clone_dependency(proc, uri, path.data, mode, dst)) {
+		return 1;
+	}
+
+	return config_sync_plan_add_dir_ref(queue, STRVS(dir), item->name);
 }
 
 int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, registry_t *registry, fs_t *fs, proc_t *proc,
@@ -362,7 +374,7 @@ int config_fs(config_t *config, config_t *tmp, const config_schema_t *schema, re
 			ret |= config_sync_plan_sync_local(&queue, fs, proj_path, work_path, config_sync_plan_get_str(&queue, work->uri));
 			break;
 		case CONFIG_SYNC_KIND_EXT:
-			ret |= config_sync_plan_sync_ext(&queue, work, fs, proc, proj_path, mode, buf, &config->missing);
+			ret |= config_sync_plan_sync_ext(&queue, work, fs, proc, proj_path, mode, dst, &config->missing);
 			break;
 		default:
 			ret = 1;

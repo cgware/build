@@ -109,11 +109,15 @@ static int invalid_kind_config_fs(mod_t *mod, config_t *config, config_t *tmp, c
 	return 0;
 }
 
-static int ext_duplicate_config_fs(mod_t *mod, config_t *config, config_t *tmp, const config_schema_t *schema, registry_t *registry,
-				   config_sync_plan_t *plan, fs_t *fs, strv_t proj_path, strv_t cur_path, strv_t name, str_t *buf,
-				   alloc_t alloc, dst_t dst)
+typedef struct ext_fixture_s {
+	strv_t uri;
+	uint count;
+} ext_fixture_t;
+
+static int ext_config_fs(mod_t *mod, config_t *config, config_t *tmp, const config_schema_t *schema, registry_t *registry,
+			 config_sync_plan_t *plan, fs_t *fs, strv_t proj_path, strv_t cur_path, strv_t name, str_t *buf, alloc_t alloc,
+			 dst_t dst)
 {
-	(void)mod;
 	(void)config;
 	(void)tmp;
 	(void)schema;
@@ -126,43 +130,12 @@ static int ext_duplicate_config_fs(mod_t *mod, config_t *config, config_t *tmp, 
 	(void)alloc;
 	(void)dst;
 
-	if (config_sync_plan_add_ext(plan, STRV("u"), STRV("r"))) {
-		return 1;
+	const ext_fixture_t *ext = mod->priv;
+	for (uint i = 0; i < ext->count; i++) {
+		if (config_sync_plan_add_ext(plan, ext->uri, STRV("r"))) {
+			return 1;
+		}
 	}
-	if (config_sync_plan_add_ext(plan, STRV("u"), STRV("r"))) {
-		return 1;
-	}
-
-	return 0;
-}
-
-static int ext_fill_config_fs(mod_t *mod, config_t *config, config_t *tmp, const config_schema_t *schema, registry_t *registry,
-			      config_sync_plan_t *plan, fs_t *fs, strv_t proj_path, strv_t cur_path, strv_t name, str_t *buf, alloc_t alloc,
-			      dst_t dst)
-{
-	(void)mod;
-	(void)config;
-	(void)tmp;
-	(void)schema;
-	(void)registry;
-	(void)fs;
-	(void)proj_path;
-	(void)cur_path;
-	(void)name;
-	(void)buf;
-	(void)alloc;
-	(void)dst;
-
-	if (config_sync_plan_add_ext(plan, STRV("u"), STRV("r"))) {
-		return 1;
-	}
-	if (config_sync_plan_add_ext(plan, STRV("u"), STRV("r"))) {
-		return 1;
-	}
-	if (config_sync_plan_add_ext(plan, STRV("u"), STRV("r"))) {
-		return 1;
-	}
-
 	return 0;
 }
 
@@ -192,6 +165,33 @@ static int ext_str_full_config_fs(mod_t *mod, config_t *config, config_t *tmp, c
 	return 0;
 }
 
+typedef struct clone_mock_s {
+	const char *const *expected;
+	FILE *output;
+	int calls;
+	int code;
+	cerr_t error;
+} clone_mock_t;
+
+static cerr_t mock_clone(void *ctx, const char *const argv[], cproc_output_fn read_output, void *user, int *exit_code)
+{
+	clone_mock_t *mock = ctx;
+	mock->calls++;
+	if (mock->expected) {
+		size_t i = 0;
+		for (; mock->expected[i]; i++) {
+			if (!strv_eq(strv_cstr(argv[i]), strv_cstr(mock->expected[i]))) {
+				return CERR_VAL;
+			}
+		}
+		if (argv[i]) {
+			return CERR_VAL;
+		}
+	}
+	*exit_code = mock->code;
+	return mock->output ? read_output(mock->output, user) : mock->error;
+}
+
 typedef struct config_fs_ctx_s {
 	config_schema_t schema;
 	registry_t registry;
@@ -199,6 +199,8 @@ typedef struct config_fs_ctx_s {
 	config_t tmp;
 	fs_t fs;
 	proc_t proc;
+	clone_mock_t clone;
+	dst_t errors;
 	str_t buf;
 } config_fs_ctx_t;
 
@@ -211,8 +213,10 @@ static void config_fs_ctx_init(config_fs_ctx_t *ctx)
 	config_init(&ctx->config, 8, ALLOC_STD);
 	config_init(&ctx->tmp, 8, ALLOC_STD);
 	fs_init(&ctx->fs, 8, 1, ALLOC_STD);
-	proc_init(&ctx->proc, 32, 1, ALLOC_STD);
-	ctx->buf = strz(512);
+	proc_init(&ctx->proc, 0, 1, ALLOC_STD);
+	ctx->proc.run_capture = mock_clone;
+	ctx->proc.run_ctx     = &ctx->clone;
+	ctx->buf	      = strz(512);
 }
 
 static void config_fs_ctx_free(config_fs_ctx_t *ctx)
@@ -251,17 +255,7 @@ static int load_config(config_fs_ctx_t *ctx, strv_t project, strv_t dir, strv_t 
 			 mode,
 			 &ctx->buf,
 			 alloc,
-			 DST_NONE());
-}
-
-static void config_fs_ext_clone_cmd(strv_t uri, int develop, str_t *cmd)
-{
-	config_fs_ctx_t ctx = {0};
-	config_fs_ctx_init(&ctx);
-	write_ext(&ctx.fs, STRV("build.cfg"), uri);
-	load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), develop, ALLOC_STD);
-	str_cat(cmd, STRVS(ctx.proc.buf));
-	config_fs_ctx_free(&ctx);
+			 ctx->errors);
 }
 
 TEST(config_fs_offline_cached)
@@ -277,7 +271,7 @@ TEST(config_fs_offline_cached)
 	EXPECT_EQ(ctx.config.missing.off.cnt, 0);
 	EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
 	EXPECT_EQ(strv_eq(registry_get_pkg(&ctx.registry, 0), STRV("math")), 1);
-	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(ctx.clone.calls, 0);
 	EXPECT_EQ(fs_isfile(&ctx.fs, STRV("app/tmp/.gitignore")), 0);
 
 	config_fs_ctx_free(&ctx);
@@ -293,14 +287,17 @@ TEST(config_fs_offline_missing)
 	EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("app/src")), 0);
 	void *file;
 	EXPECT_EQ(fs_open(&ctx.fs, STRV("app/build.cfg"), "w", &file), 0);
-	EXPECT_EQ(fs_writes(&ctx.fs, file, STRV("ext:\n\"https://example.org/math.git\"\n\"https://example.org/math.git\"\n\n"
-					       "deps = [math:core, helper]\n")), 0);
+	EXPECT_EQ(fs_writes(&ctx.fs,
+			    file,
+			    STRV("ext:\n\"https://example.org/math.git\"\n\"https://example.org/math.git\"\n\n"
+				 "deps = [math:core, helper]\n")),
+		  0);
 	EXPECT_EQ(fs_close(&ctx.fs, file), 0);
 
 	EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), CONFIG_FS_OFFLINE, ALLOC_STD), 0);
 	EXPECT_EQ(ctx.config.missing.off.cnt, 1);
 	EXPECT_EQ(strv_eq(strbuf_get(&ctx.config.missing, 0), STRV("math")), 1);
-	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(ctx.clone.calls, 0);
 	EXPECT_EQ(fs_isdir(&ctx.fs, STRV("app/tmp")), 0);
 
 	proj_t proj = {0};
@@ -363,7 +360,7 @@ TEST(config_fs_local_nested)
 		   "math:math:src = src\n"
 		   "math:math:inc = include\n"
 		   "math:math:incs_priv = src\n");
-	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(ctx.clone.calls, 0);
 
 	config_fs_ctx_free(&ctx);
 	END;
@@ -383,7 +380,7 @@ TEST(config_fs_local_absolute)
 	EXPECT_EQ(load_config(&ctx, STRV("app"), STRV_NULL, STRV("app"), 0, ALLOC_STD), 0);
 	EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
 	EXPECT_EQ(strv_eq(registry_get_pkg(&ctx.registry, 0), STRV("math")), 1);
-	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(ctx.clone.calls, 0);
 	EXPECT_EQ(fs_isdir(&ctx.fs, STRV("app/tmp/ext")), 0);
 
 	proj_t proj = {0};
@@ -415,7 +412,7 @@ TEST(config_fs_local_missing)
 	EXPECT_EQ(log_remove_callback(sink), 0);
 	EXPECT_STR(error, "local dependency directory not found: '" SEP "app" SEP "missing'\n");
 	EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
-	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(ctx.clone.calls, 0);
 	EXPECT_EQ(fs_isdir(&ctx.fs, STRV(SEP "app" SEP "tmp")), 0);
 
 	config_fs_ctx_free(&ctx);
@@ -443,7 +440,7 @@ TEST(config_fs_local_path_too_long)
 		EXPECT_EQ(log_remove_callback(sink), 0);
 		EXPECT_STR(error, expected);
 		EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
-		EXPECT_EQ(ctx.proc.buf.len, 0);
+		EXPECT_EQ(ctx.clone.calls, 0);
 	}
 
 	config_fs_ctx_free(&ctx);
@@ -474,7 +471,7 @@ TEST(config_fs_dir_snapshot_oom)
 	mem_oom(0);
 	EXPECT_EQ(ret, 1);
 	EXPECT_EQ(ctx.config.vals.cnt, 0);
-	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(ctx.clone.calls, 0);
 
 	config_fs_ctx_free(&ctx);
 	END;
@@ -493,7 +490,7 @@ TEST(config_fs_local_project_path_limit)
 	mem_set(project, 'p', sizeof(project));
 	EXPECT_EQ(load_config(&ctx, STRVN(project, sizeof(project)), STRV(SEP "checkout"), STRV("checkout"), 0, ALLOC_STD), 1);
 	EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
-	EXPECT_EQ(ctx.proc.buf.len, 0);
+	EXPECT_EQ(ctx.clone.calls, 0);
 
 	config_fs_ctx_free(&ctx);
 	END;
@@ -556,7 +553,7 @@ TEST(config_sync_plan_init_allocation_failure)
 
 	test_alloc_slot_t slots[TEST_ALLOC_SLOTS(2048)];
 	test_alloc_t pool;
-	alloc_t alloc           = test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
+	alloc_t alloc		= test_alloc_init(&pool, slots, sizeof(slots) / sizeof(*slots))->alloc;
 	config_sync_plan_t plan = {0};
 
 	EXPECT_PTR(config_sync_plan_init(&plan, 1, alloc), &plan);
@@ -773,113 +770,247 @@ TEST(config_fs_ext_sync_queue_oom)
 	END;
 }
 
-TEST(config_fs_ext_sync_clone_cmd)
+TEST(config_fs_ext_tmp_conflicts)
 {
 	START;
 
-	char storage[256] = {0};
-	str_t cmd	  = STRB(storage, 0);
+	for (int block_tmp = 0; block_tmp <= 1; block_tmp++) {
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		char errors[256] = {0};
+		ctx.errors	 = DST_BUF(errors);
+		EXPECT_EQ(write_ext(&ctx.fs, STRV("build.cfg"), STRV("https://host/repo.git")), 0);
+		if (block_tmp) {
+			EXPECT_EQ(fs_mkfile(&ctx.fs, STRV("tmp")), 0);
+		} else {
+			EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("tmp/.gitignore")), 0);
+		}
 
-	config_fs_ext_clone_cmd(STRV("https://github.com/cgware/repo.git"), 0, &cmd);
-
-	EXPECT_STR(storage, "git clone https://github.com/cgware/repo.git tmp" SEP "ext" SEP "repo" SEP "\n");
+		int quiet = log_set_quiet(0, 1);
+		int ret	  = load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD);
+		log_set_quiet(0, quiet);
+		EXPECT_EQ(ret, 1);
+		EXPECT_STR(errors, "Cannot prepare Git dependency directory 'tmp" SEP "ext" SEP "repo" SEP "'\n");
+		EXPECT_EQ(ctx.clone.calls, 0);
+		EXPECT_EQ(fs_isdir(&ctx.fs, STRV("tmp/ext")), 0);
+		config_fs_ctx_free(&ctx);
+	}
 
 	END;
 }
 
-TEST(config_fs_ext_sync_develop_clone_cmd)
+TEST(config_fs_ext_path_limits)
 {
 	START;
 
-	char storage[256] = {0};
-	str_t cmd	  = STRB(storage, 0);
-
-	config_fs_ext_clone_cmd(STRV("https://git.example.com/user/repo.git"), 1, &cmd);
-
-	EXPECT_STR(storage, "git clone git@git.example.com:user/repo.git tmp" SEP "ext" SEP "repo" SEP "\n");
+	char name[C_MAX_PATH];
+	mem_set(name, 'x', sizeof(name));
+	// The shorter destination fits, but leaves no room for the .git suffix.
+	const size_t lengths[] = {sizeof(name), sizeof(name) - sizeof("tmp/ext/") - 2};
+	for (size_t i = 0; i < sizeof(lengths) / sizeof(*lengths); i++) {
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		char errors[C_MAX_PATH + 64] = {0};
+		char expected[sizeof(errors)];
+		ctx.errors = DST_BUF(errors);
+		int len	   = (int)lengths[i];
+		str_t uri  = strf("https://host/%.*s.git", len, name);
+		EXPECT_EQ(write_ext(&ctx.fs, STRV("build.cfg"), STRVS(uri)), 0);
+		str_free(&uri);
+		if (i == 0) {
+			c_sprintf(expected, sizeof(expected), 0, "Invalid Git dependency path for '%.*s'\n", len, name);
+		} else {
+			c_sprintf(expected,
+				  sizeof(expected),
+				  0,
+				  "Git dependency path is too long: 'tmp" SEP "ext" SEP "%.*s" SEP "'\n",
+				  len,
+				  name);
+		}
+		EXPECT_EQ(load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD), 1);
+		EXPECT_STR(errors, expected);
+		EXPECT_EQ(ctx.clone.calls, 0);
+		EXPECT_EQ(fs_isdir(&ctx.fs, STRV("tmp")), 0);
+		config_fs_ctx_free(&ctx);
+	}
 
 	END;
 }
 
-TEST(config_fs_ext_sync_develop_clone_cmd_fallback)
+TEST(config_fs_ext_invalid_uri)
 {
 	START;
 
-	char storage[256] = {0};
-	str_t cmd	  = STRB(storage, 0);
+	// Modules can submit length-delimited URIs that the build.cfg parser rejects.
+	strv_t uris[] = {STRV_NULL, STRV("https://host/one\0two/repo.git")};
+	for (size_t i = 0; i < sizeof(uris) / sizeof(*uris); i++) {
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		char errors[256] = {0};
+		ctx.errors	 = DST_BUF(errors);
+		mod_t *mod	 = find_mod(STRV("mod_pkgs"));
+		EXPECT_NOT_NULL(mod);
+		mod_t saved	  = *mod;
+		ext_fixture_t ext = {.uri = uris[i], .count = 1};
+		mod->config_fs	  = ext_config_fs;
+		mod->priv	  = &ext;
+		int ret		  = load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD);
+		*mod		  = saved;
 
-	config_fs_ext_clone_cmd(STRV("https://git.example.com/user/repo.zip"), 1, &cmd);
-
-	EXPECT_STR(storage, "git clone https://git.example.com/user/repo.zip tmp" SEP "ext" SEP "repo" SEP "\n");
+		EXPECT_EQ(ret, 1);
+		EXPECT_STR(errors, "Invalid Git repository for 'tmp" SEP "ext" SEP "r" SEP "'\n");
+		EXPECT_EQ(ctx.clone.calls, 0);
+		config_fs_ctx_free(&ctx);
+	}
 
 	END;
 }
 
-TEST(config_fs_ext_sync_develop_clone_cmd_parse_fallback)
+TEST(config_fs_ext_clone_uri_oom)
 {
 	START;
 
-	char storage[256] = {0};
-	str_t cmd	  = STRB(storage, 0);
-
-	config_fs_ext_clone_cmd(STRV("https://git.example.com.git"), 1, &cmd);
-
-	EXPECT_STR(storage, "git clone https://git.example.com.git tmp" SEP "ext" SEP "git" SEP "\n");
+	// A failed launch ends the sync immediately after the URL allocation.
+	size_t calls = 0;
+	for (int fail = 0; fail <= 1; fail++) {
+		mem_stats_t stats = {0};
+		mem_stats_scope_t scope;
+		mem_stats_scope_enter(&scope, &stats);
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		char errors[256] = {0};
+		ctx.errors	 = DST_BUF(errors);
+		ctx.clone.error	 = CERR_NOT_FOUND;
+		EXPECT_EQ(write_ext(&ctx.fs, STRV("build.cfg"), STRV("https://host/repo.git")), 0);
+		size_t start = stats.allocs + stats.reallocs;
+		int quiet    = log_set_quiet(0, 1);
+		mem_oom_at(calls);
+		int ret = load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD);
+		mem_oom_at(0);
+		log_set_quiet(0, quiet);
+		EXPECT_EQ(ret, 1);
+		if (fail) {
+			EXPECT_EQ(ctx.clone.calls, 0);
+			EXPECT_STR(errors, "Cannot allocate Git repository URL for 'tmp" SEP "ext" SEP "repo" SEP "'\n");
+		} else {
+			EXPECT_EQ(ctx.clone.calls, 1);
+			calls = stats.allocs + stats.reallocs - start;
+		}
+		config_fs_ctx_free(&ctx);
+		mem_stats_scope_leave(&scope);
+		EXPECT_EQ(stats.mem, 0);
+	}
 
 	END;
 }
 
-TEST(config_fs_ext_sync)
+TEST(config_fs_ext_clone_argv)
 {
 	START;
 
-	config_schema_t schema = {0};
-	config_schema_init(&schema, 16, ALLOC_STD);
-	mod_base_init(0, &schema, ALLOC_STD);
-	mods_init(&schema);
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	const char *argv[] = {"git", "clone", "--", "https://host/a & b/repo.git", "my app" SEP "tmp" SEP "ext" SEP "repo" SEP, NULL};
+	ctx.clone.expected = argv;
+	EXPECT_EQ(fs_mkdir(&ctx.fs, STRV("my app")), 0);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV("my app/build.cfg"), STRV("https://host/a & b/repo.git")), 0);
+	EXPECT_EQ(load_config(&ctx, STRV("my app"), STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD), 0);
+	EXPECT_EQ(ctx.clone.calls, 1);
+	EXPECT_EQ(fs_isfile(&ctx.fs, STRV("my app/tmp/.gitignore")), 1);
+	EXPECT_EQ(fs_isdir(&ctx.fs, STRV("my app/tmp/ext/repo")), 1);
+	config_fs_ctx_free(&ctx);
 
-	registry_t registry = {0};
-	registry_init(&registry, 1, ALLOC_STD);
+	END;
+}
 
-	config_t config = {0};
-	config_init(&config, 1, ALLOC_STD);
+TEST(config_fs_ext_develop_argv)
+{
+	START;
 
-	config_t tmp = {0};
-	config_init(&tmp, 1, ALLOC_STD);
+	const struct {
+		const char *uri;
+		const char *remote;
+		const char *path;
+	} cases[] = {
+		{"https://host/user/repo.git", "git@host:user/repo.git", "tmp" SEP "ext" SEP "repo" SEP},
+		{"https://host/user/repo.zip", "https://host/user/repo.zip", "tmp" SEP "ext" SEP "repo" SEP},
+		{"https://git.example.com.git", "https://git.example.com.git", "tmp" SEP "ext" SEP "git" SEP},
+		{"git@host:user/repo.git", "git@host:user/repo.git", "tmp" SEP "ext" SEP "repo" SEP},
+	};
 
-	fs_t fs = {0};
-	fs_init(&fs, 4, 1, ALLOC_STD);
+	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		const char *argv[] = {"git", "clone", "--", cases[i].remote, cases[i].path, NULL};
+		ctx.clone.expected = argv;
+		EXPECT_EQ(write_ext(&ctx.fs, STRV("build.cfg"), strv_cstr(cases[i].uri)), 0);
+		EXPECT_EQ(load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEVELOP, ALLOC_STD), 0);
+		EXPECT_EQ(ctx.clone.calls, 1);
+		config_fs_ctx_free(&ctx);
+	}
 
-	void *f;
-	fs_open(&fs, STRV("build.cfg"), "w", &f);
-	fs_writes(&fs,
-		  f,
-		  STRV("ext:\n"
-		       "\"https://host/repo.git\"\n"
-		       "\n"));
-	fs_close(&fs, f);
+	END;
+}
 
-	proc_t proc = {0};
-	proc_init(&proc, 32, 1, ALLOC_STD);
+TEST(config_fs_ext_clone_failure)
+{
+	START;
 
-	char storage[256] = {0};
-	str_t buf	  = STRB(storage, 0);
+	const struct {
+		cerr_t error;
+		int code;
+		const char *message;
+	} cases[] = {
+		{CERR_NOT_FOUND, -1, "Cannot run git clone for 'tmp" SEP "ext" SEP "repo" SEP "': Not found\n"},
+		{CERR_OK, 128, "fatal: clone failed\ngit clone for 'tmp" SEP "ext" SEP "repo" SEP "' exited with code 128\n"},
+	};
 
-	EXPECT_EQ(
-		config_fs(
-			&config, &tmp, &schema, &registry, &fs, &proc, STRV_NULL, STRV_NULL, STRV("proj"), 0, &buf, ALLOC_STD, DST_NONE()),
-		0);
-	EXPECT_EQ(fs_isfile(&fs, STRV("tmp/.gitignore")), 1);
-	EXPECT_EQ(fs_isdir(&fs, STRV("tmp/ext/repo")), 1);
-	EXPECT_EQ(proc.buf.len > 0, 1);
+	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		char errors[256] = {0};
+		ctx.errors	 = DST_BUF(errors);
+		ctx.clone.error	 = cases[i].error;
+		ctx.clone.code	 = cases[i].code;
+		if (!ctx.clone.error) {
+			ctx.clone.output = tmpfile();
+			EXPECT_NOT_NULL(ctx.clone.output);
+			if (ctx.clone.output) {
+				fputs("fatal: clone failed\n", ctx.clone.output);
+				rewind(ctx.clone.output);
+			}
+		}
+		EXPECT_EQ(write_ext(&ctx.fs, STRV("build.cfg"), STRV("https://host/repo.git")), 0);
+		EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("tmp/ext/repo/src")), 0);
+		EXPECT_EQ(load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD), 1);
+		EXPECT_EQ(ctx.clone.calls, 1);
+		EXPECT_EQ(ctx.registry.pkgs.cnt, 0);
+		EXPECT_STR(errors, cases[i].message);
+		if (ctx.clone.output) {
+			fclose(ctx.clone.output);
+		}
+		config_fs_ctx_free(&ctx);
+	}
 
-	proc_free(&proc);
-	fs_free(&fs);
-	config_free(&tmp);
-	config_free(&config);
-	registry_free(&registry);
-	mods_free();
-	config_schema_free(&schema);
+	END;
+}
+
+TEST(config_fs_ext_cached)
+{
+	START;
+
+	for (int worktree = 0; worktree <= 1; worktree++) {
+		config_fs_ctx_t ctx = {0};
+		config_fs_ctx_init(&ctx);
+		EXPECT_EQ(write_ext(&ctx.fs, STRV("build.cfg"), STRV("https://host/repo.git")), 0);
+		EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("tmp/ext/repo/src")), 0);
+		strv_t git = STRV("tmp/ext/repo/.git");
+		EXPECT_EQ(worktree ? fs_mkfile(&ctx.fs, git) : fs_mkdir(&ctx.fs, git), 0);
+		EXPECT_EQ(load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD), 0);
+		EXPECT_EQ(ctx.clone.calls, 0);
+		EXPECT_EQ(ctx.registry.pkgs.cnt, 1);
+		config_fs_ctx_free(&ctx);
+	}
 
 	END;
 }
@@ -973,20 +1104,10 @@ TEST(config_fs_ext_sync_dir_ref_duplicate)
 
 	mod_t *mod = find_mod(STRV("mod_pkgs"));
 	EXPECT_NOT_NULL(mod);
-	int (*config_fs_fn)(mod_t *,
-			    config_t *,
-			    config_t *,
-			    const config_schema_t *,
-			    registry_t *,
-			    config_sync_plan_t *,
-			    fs_t *,
-			    strv_t,
-			    strv_t,
-			    strv_t,
-			    str_t *,
-			    alloc_t,
-			    dst_t) = mod->config_fs;
-	mod->config_fs		   = ext_duplicate_config_fs;
+	mod_t saved	  = *mod;
+	ext_fixture_t ext = {.uri = STRV("u"), .count = 2};
+	mod->config_fs	  = ext_config_fs;
+	mod->priv	  = &ext;
 
 	char storage[256] = {0};
 	str_t buf	  = STRB(storage, 0);
@@ -995,7 +1116,7 @@ TEST(config_fs_ext_sync_dir_ref_duplicate)
 		config_fs(&config, &tmp, &schema, &registry, &fs, NULL, STRV_NULL, STRV_NULL, STRV("proj"), 0, &buf, ALLOC_STD, DST_NONE()),
 		0);
 
-	mod->config_fs = config_fs_fn;
+	*mod = saved;
 	fs_free(&fs);
 	config_free(&tmp);
 	config_free(&config);
@@ -1088,20 +1209,10 @@ TEST(config_fs_ext_sync_dir_ref_item_oom)
 
 	mod_t *mod = find_mod(STRV("mod_pkgs"));
 	EXPECT_NOT_NULL(mod);
-	int (*config_fs_fn)(mod_t *,
-			    config_t *,
-			    config_t *,
-			    const config_schema_t *,
-			    registry_t *,
-			    config_sync_plan_t *,
-			    fs_t *,
-			    strv_t,
-			    strv_t,
-			    strv_t,
-			    str_t *,
-			    alloc_t,
-			    dst_t) = mod->config_fs;
-	mod->config_fs		   = ext_fill_config_fs;
+	mod_t saved	  = *mod;
+	ext_fixture_t ext = {.uri = STRV("u"), .count = 3};
+	mod->config_fs	  = ext_config_fs;
+	mod->priv	  = &ext;
 
 	char storage[256] = {0};
 	str_t buf	  = STRB(storage, 0);
@@ -1113,7 +1224,7 @@ TEST(config_fs_ext_sync_dir_ref_item_oom)
 	EXPECT_EQ(config_fs(&config, &tmp, &schema, &registry, &fs, NULL, STRV_NULL, STRV_NULL, STRV_NULL, 0, &buf, alloc, DST_NONE()), 1);
 	log_set_quiet(0, 0);
 
-	mod->config_fs = config_fs_fn;
+	*mod = saved;
 	fs_free(&fs);
 	config_free(&tmp);
 	config_free(&config);
@@ -1128,61 +1239,20 @@ TEST(config_fs_ext_sync_invalid)
 {
 	START;
 
-	config_schema_t schema = {0};
-	config_schema_init(&schema, 16, ALLOC_STD);
-	mod_base_init(0, &schema, ALLOC_STD);
-	mods_init(&schema);
-
-	registry_t registry = {0};
-	registry_init(&registry, 1, ALLOC_STD);
-
-	config_t config = {0};
-	config_init(&config, 1, ALLOC_STD);
-
-	config_t tmp = {0};
-	config_init(&tmp, 1, ALLOC_STD);
-
-	fs_t fs = {0};
-	fs_init(&fs, 4, 1, ALLOC_STD);
-
+	config_fs_ctx_t ctx = {0};
+	config_fs_ctx_init(&ctx);
+	EXPECT_EQ(write_ext(&ctx.fs, STRV("build.cfg"), STRV("https://host/repo.git")), 0);
+	EXPECT_EQ(fs_mkpath(&ctx.fs, STRV_NULL, STRV("tmp/ext/repo")), 0);
 	void *f;
-	fs_open(&fs, STRV("build.cfg"), "w", &f);
-	fs_writes(&fs,
-		  f,
-		  STRV("ext:\n"
-		       "\"https://host/repo.git\"\n"
-		       "\n"));
-	fs_close(&fs, f);
-
-	fs_mkpath(&fs, STRV_NULL, STRV("tmp/ext/repo"));
-	fs_open(&fs, STRV("tmp/ext/repo/build.cfg"), "w", &f);
-	fs_writes(&fs,
-		  f,
-		  STRV("ext:\n"
-		       "uri = invalid\n"));
-	fs_close(&fs, f);
-
-	proc_t proc = {0};
-	proc_init(&proc, 32, 1, ALLOC_STD);
-
-	char storage[256] = {0};
-	str_t buf	  = STRB(storage, 0);
+	EXPECT_EQ(fs_open(&ctx.fs, STRV("tmp/ext/repo/build.cfg"), "w", &f), 0);
+	EXPECT_EQ(fs_writes(&ctx.fs, f, STRV("ext:\nuri = invalid\n")), 0);
+	EXPECT_EQ(fs_close(&ctx.fs, f), 0);
 
 	log_set_quiet(0, 1);
-	EXPECT_EQ(
-		config_fs(
-			&config, &tmp, &schema, &registry, &fs, &proc, STRV_NULL, STRV_NULL, STRV("proj"), 0, &buf, ALLOC_STD, DST_NONE()),
-		1);
+	EXPECT_EQ(load_config(&ctx, STRV_NULL, STRV_NULL, STRV("proj"), CONFIG_FS_DEFAULT, ALLOC_STD), 1);
 	log_set_quiet(0, 0);
-	EXPECT_EQ(proc.buf.len > 0, 1);
-
-	proc_free(&proc);
-	fs_free(&fs);
-	config_free(&tmp);
-	config_free(&config);
-	registry_free(&registry);
-	mods_free();
-	config_schema_free(&schema);
+	EXPECT_EQ(ctx.clone.calls, 1);
+	config_fs_ctx_free(&ctx);
 
 	END;
 }
@@ -1262,11 +1332,14 @@ STEST(config_fs)
 	RUN(config_fs_dir_snapshot_oom);
 	RUN(config_fs_local_project_path_limit);
 	RUN(config_fs_ext_sync_queue_oom);
-	RUN(config_fs_ext_sync_clone_cmd);
-	RUN(config_fs_ext_sync_develop_clone_cmd);
-	RUN(config_fs_ext_sync_develop_clone_cmd_fallback);
-	RUN(config_fs_ext_sync_develop_clone_cmd_parse_fallback);
-	RUN(config_fs_ext_sync);
+	RUN(config_fs_ext_tmp_conflicts);
+	RUN(config_fs_ext_path_limits);
+	RUN(config_fs_ext_invalid_uri);
+	RUN(config_fs_ext_clone_uri_oom);
+	RUN(config_fs_ext_clone_argv);
+	RUN(config_fs_ext_develop_argv);
+	RUN(config_fs_ext_clone_failure);
+	RUN(config_fs_ext_cached);
 	RUN(config_fs_ext_sync_name_ref);
 	RUN(config_fs_ext_sync_dir_ref_duplicate);
 	RUN(config_fs_ext_sync_dir_ref_str_oom);
