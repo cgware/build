@@ -1993,7 +1993,7 @@ TEST(gen_make_pkg_ext_cmd)
 		    "$(PN)_$(TN)_SRC = $(abspath $(DIR_TMP_EXT_PKG_SRC_ROOT))/\n"
 		    "$(PN)_$(TN)_BUILD = $(abspath $(DIR_TMP_EXT_PKG_BUILD))/\n"
 		    "$(PN)_$(TN)_OUT = $(abspath $(DIR_OUT_EXT))/\n"
-		    "$(PN)_$(TN)_PREP = prep\n"
+		    "$(PN)_$(TN)_PREP = prep $(abspath $(DIR_PROJ))/cmake\n"
 		    "$(PN)_$(TN)_CONF = conf\n"
 		    "$(PN)_$(TN)_COMP = comp\n"
 		    "$(PN)_$(TN)_INST = inst\n"

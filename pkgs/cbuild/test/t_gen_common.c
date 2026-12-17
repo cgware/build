@@ -844,7 +844,7 @@ int t_gen_pkg_ext_cmd(t_gen_common_t *com, strv_t p)
 	proj_add_pkg(&com->proj, &pkg_id);
 
 	target = proj_add_target(&com->proj, pkg_id, NULL);
-	proj_set_str(&com->proj, target->strs + TGT_STR_PREP, STRV("prep"));
+	proj_set_str(&com->proj, target->strs + TGT_STR_PREP, STRV("prep ${DIR_PROJ}cmake"));
 	proj_set_str(&com->proj, target->strs + TGT_STR_CONF, STRV("conf"));
 	proj_set_str(&com->proj, target->strs + TGT_STR_COMP, STRV("comp"));
 	proj_set_str(&com->proj, target->strs + TGT_STR_INST, STRV("inst"));

@@ -2748,7 +2748,7 @@ TEST(gen_cmake_pkg_ext_cmd)
 		    "set(TGT_SRC ${DIR_TMP_EXT_PKG_SRC_ROOT})\n"
 		    "set(TGT_BUILD ${DIR_TMP_EXT_PKG_BUILD})\n"
 		    "set(TGT_OUT ${DIR_OUT_EXT})\n"
-		    "set(TGT_PREP prep)\n"
+		    "set(TGT_PREP prep ${DIR_PROJ}cmake)\n"
 		    "set(TGT_CONF conf)\n"
 		    "set(TGT_COMP comp)\n"
 		    "set(TGT_INST inst)\n"

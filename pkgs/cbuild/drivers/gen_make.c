@@ -304,6 +304,7 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, make_t *make, uint tg
 		}
 		make_inc_add_act(make, inc, act);
 
+		svalues[DIR_PROJ] = STRV("$(abspath $(DIR_PROJ))/");
 		strv_t prep = proj_get_str(proj, target->strs + TGT_STR_PREP);
 		resolve_var(vars, prep, svalues, buf);
 		var_convert(buf, '{', '}', '(', ')');
