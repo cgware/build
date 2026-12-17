@@ -102,6 +102,11 @@ cbuild_line_t cbuild_parse_line(cbuild_output_t *output, build_command_t command
 		content = strv_skip(content, strv_span(content, spaces));
 	}
 
+	strv_t coverage = STRV("CBUILD_COVERAGE ");
+	if (strv_starts_with(content, coverage)) {
+		return (cbuild_line_t){.summary = strv_skip(content, coverage.len)};
+	}
+
 	strv_t name = marker_target(strv_starts_with(content, STRV("-- ")) ? strv_skip(content, 3) : content);
 	if (name.len) {
 		return (cbuild_line_t){.target = name, .marker = 1};

@@ -1,5 +1,6 @@
 #include "gen.h"
 
+#include "coverage.h"
 #include "file/make.h"
 #include "log.h"
 #include "mem.h"
@@ -618,6 +619,15 @@ static void add_object_recipe(make_t *make, make_act_t rule, target_type_t type,
 	}
 }
 
+static void add_coverage_command(make_t *make, make_act_t rule, int in_define)
+{
+	make_act_t act;
+	strv_t command = in_define ? STRV("@sh coverage.sh \"$(DIR_TMP_COV)\" \"$(OPEN)\" $$^")
+				   : STRV("@sh coverage.sh \"$(DIR_TMP_COV)\" \"$(OPEN)\" $^");
+	make_cmd(make, MCMD(command), &act);
+	make_rule_add_act(make, rule, act);
+}
+
 static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir, strv_t build_dir)
 {
 	if (drv == NULL || proj == NULL) {
@@ -661,7 +671,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	make_add_act(&make, root, act);
 
 	make_var_var(&make, mopen, MAKE_VAR_INST, &act);
-	make_var_add_val(&make, act, MSTR(STRV("1")));
+	make_var_add_val(&make, act, MSTR(STRV("0")));
 	make_add_act(&make, root, act);
 	make_empty(&make, &act);
 	make_add_act(&make, root, act);
@@ -678,15 +688,6 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	make_var_add_val(&make, act, MSTR(STRV(".a")));
 	make_add_act(&make, root, act);
 	make_var(&make, STRV("EXT_EXE"), MAKE_VAR_INST, &act);
-	make_add_act(&make, root, act);
-	make_empty(&make, &act);
-	make_add_act(&make, root, act);
-
-	make_var(&make, STRV("LCOV_IGNORE_UNUSED"), MAKE_VAR_INST, &act);
-	make_var_add_val(&make,
-			 act,
-			 MSTR(STRV("$(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-				   "\"--ignore-errors unused\" }')")));
 	make_add_act(&make, root, act);
 	make_empty(&make, &act);
 	make_add_act(&make, root, act);
@@ -862,11 +863,8 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 	enum {
 		PKGSRC_OBJ,
-		PKGSRC_GCDA,
 		PKGDRV_OBJ,
-		PKGDRV_GCDA,
 		PKGTST_OBJ,
-		PKGTST_GCDA,
 	};
 
 	struct {
@@ -875,11 +873,8 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_act_t var;
 	} objs[] = {
 		[PKGSRC_OBJ]  = {STRVT("PKGSRC_OBJ"), STRVT("$(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))")},
-		[PKGSRC_GCDA] = {STRVT("PKGSRC_GCDA"), STRVT("$(patsubst %.o,%.gcda,$(PKGSRC_OBJ))")},
 		[PKGDRV_OBJ]  = {STRVT("PKGDRV_OBJ"), STRVT("$(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))")},
-		[PKGDRV_GCDA] = {STRVT("PKGDRV_GCDA"), STRVT("$(patsubst %.o,%.gcda,$(PKGDRV_OBJ))")},
 		[PKGTST_OBJ]  = {STRVT("PKGTST_OBJ"), STRVT("$(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))")},
-		[PKGTST_GCDA] = {STRVT("PKGTST_GCDA"), STRVT("$(patsubst %.o,%.gcda,$(PKGTST_OBJ))")},
 	};
 
 	for (size_t i = 0; i < sizeof(objs) / sizeof(objs[0]); i++) {
@@ -1099,12 +1094,6 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_empty(&make, &act);
 		make_def_add_act(&make, def, act);
 
-		make_var(&make, STRV("GCDA_$(ARCH)_$(CONFIG)"), MAKE_VAR_APP, &act);
-		make_var_add_val(&make, act, MVAR(objs[PKGSRC_GCDA].var));
-		make_def_add_act(&make, def, act);
-		make_empty(&make, &act);
-		make_def_add_act(&make, def, act);
-
 		add_compile_goal(&make, def);
 
 		make_act_t def_phony;
@@ -1163,12 +1152,6 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_act_t def;
 		make_def(&make, STRVS(buf), &def);
 		make_add_act(&make, root, def);
-
-		make_var(&make, STRV("GCDA_$(ARCH)_$(CONFIG)"), MAKE_VAR_APP, &act);
-		make_var_add_val(&make, act, MVAR(objs[PKGDRV_GCDA].var));
-		make_def_add_act(&make, def, act);
-		make_empty(&make, &act);
-		make_def_add_act(&make, def, act);
 
 		add_compile_goal(&make, def);
 
@@ -1281,9 +1264,6 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_var(&make, STRV("cbuild_run"), MAKE_VAR_REF, &act);
 		make_var_add_val(&make, act, MSTR(STRV("$(if $(CBUILD_LAUNCHER),\"$$CBUILD_LAUNCHER\" --run)")));
 		make_add_act(&make, root, act);
-		make_var(&make, STRV("COV_PROFILE_DIR"), MAKE_VAR_REF, &act);
-		make_var_add_val(&make, act, MSTR(STRV("$(abspath $(DIR_OUT_INT)$(PN)/cov)")));
-		make_add_act(&make, root, act);
 		make_empty(&make, &act);
 		make_add_act(&make, root, act);
 
@@ -1341,60 +1321,19 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_ifeq(&make, MSTR(STRV("$(CONFIG)")), MSTR(STRV("Coverage")), &if_coverage);
 		make_def_add_act(&make, def, if_coverage);
 
-		make_act_t def_cov;
-		make_rule(&make, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))), 1, &def_cov);
-		make_rule_add_depend(&make, def_cov, MRULE(MSTR(STRV("$(DIR_OUT_INT)$(PN)/lcov.info"))));
-		make_if_add_true_act(&make, if_coverage, def_cov);
+		make_act_t cov;
+		make_rule(&make, MRULE(MSTR(STRV("cov"))), 1, &cov);
+		make_rule_add_depend(&make, cov, MRULE(MVAR(mvars[DIR_OUT_TST_FILE])));
+		make_if_add_true_act(&make, if_coverage, cov);
 
-		make_act_t def_run_cov;
-		make_rule(&make, MRULEACT(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)")), STRV("/cov")), 1, &def_run_cov);
-		make_rule_add_depend(&make, def_run_cov, MRULE(MSTR(STRV("$(DIR_OUT_INT)$(PN)/lcov.info"))));
-		make_if_add_true_act(&make, if_coverage, def_run_cov);
+		make_rule(&make, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))), 1, &cov);
+		make_rule_add_depend(&make, cov, MRULE(MVAR(mvars[DIR_OUT_TST_FILE])));
+		make_if_add_true_act(&make, if_coverage, cov);
 
-		make_act_t if_gcda;
-		make_ifneq(&make, MSTR(STRV("$(PKGSRC_GCDA)$(PKGDRV_GCDA)")), MSTR(STRV_NULL), &if_gcda);
-		make_rule_add_act(&make, def_run_cov, if_gcda);
-		make_cmd(&make, MCMD(STRV("mkdir -pv $(DIR_TMP_COV)")), &act);
-		make_if_add_true_act(&make, if_gcda, act);
-		make_cmd(&make, MCMD(STRV("genhtml -q -o $(DIR_TMP_COV) $$^")), &act);
-		make_if_add_true_act(&make, if_gcda, act);
-
-		make_act_t if_open;
-		make_ifeq(&make, MSTR(STRV("$(OPEN)")), MSTR(STRV("1")), &if_open);
-		make_if_add_true_act(&make, if_gcda, if_open);
-		make_cmd(&make, MCMD(STRV("$$(cbuild_run) open $(DIR_TMP_COV)index.html")), &act);
-		make_if_add_true_act(&make, if_open, act);
-
-		make_act_t def_lcov;
-		make_rule(&make, MRULE(MSTR(STRV("$(DIR_OUT_INT)$(PN)/lcov.info"))), 1, &def_lcov);
-		make_rule_add_depend(&make, def_lcov, MRULE(MVAR(mvars[DIR_OUT_TST_FILE])));
-		make_cmd(&make, MCMD(STRV("rm -rf $(COV_PROFILE_DIR)")), &act);
-		make_rule_add_act(&make, def_lcov, act);
-		make_cmd(&make, MCMD(STRV("mkdir -p $(COV_PROFILE_DIR)/capture")), &act);
-		make_rule_add_act(&make, def_lcov, act);
-		make_cmd(&make, MCMD(STRV("$$(cbuild_run) env GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)")), &act);
-		make_rule_add_act(&make, def_lcov, act);
-
-		make_ifneq(&make, MSTR(STRV("$(PKGSRC_GCDA)$(PKGDRV_GCDA)")), MSTR(STRV_NULL), &if_gcda);
-		make_rule_add_act(&make, def_lcov, if_gcda);
-		// GCOV_PREFIX relocates counters. Pair them with the notes from the same objects for gcov.
-		make_cmd(&make,
-			 MCMD(STRV("for data in $(abspath $(PKGSRC_GCDA) $(PKGDRV_GCDA)); do "
-				   "if [ -f \"$(COV_PROFILE_DIR)$$$$data\" ]; then "
-				   "dir=\"$(COV_PROFILE_DIR)/capture$$$${data%/*}\"; mkdir -p \"$$$$dir\" && "
-				   "cp \"$(COV_PROFILE_DIR)$$$$data\" \"$$$${data%.gcda}.gcno\" \"$$$$dir\" || exit 1; fi; done")),
-			 &act);
-		make_if_add_true_act(&make, if_gcda, act);
-		make_cmd(&make,
-			 MCMD(STRV("lcov -q -c -o $$@.tmp -d $(COV_PROFILE_DIR)/capture --include \"$(abspath $(DIR_PKG))/*\" "
-				   "$(LCOV_IGNORE_UNUSED) --exclude \"*/test/*\" --exclude \"*/example/*\"")),
-			 &act);
-		make_if_add_true_act(&make, if_gcda, act);
-		make_cmd(&make, MCMD(STRV("mv $$@.tmp $$@")), &act);
-		make_if_add_true_act(&make, if_gcda, act);
-		make_cmd(&make, MCMD(STRV("rm -rf $(COV_PROFILE_DIR)")), &act);
-		make_rule_add_act(&make, def_lcov, act);
-		make_if_add_true_act(&make, if_coverage, def_lcov);
+		make_rule(&make, MRULE(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov"))), 1, &cov);
+		make_rule_add_depend(&make, cov, MRULE(MVAR(mvars[DIR_OUT_TST_FILE])));
+		add_coverage_command(&make, cov, 1);
+		make_if_add_true_act(&make, if_coverage, cov);
 
 		make_act_t package_cov;
 		make_rule(&make, MRULE(MSTR(STRV("$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov"))), 1, &package_cov);
@@ -1493,6 +1432,11 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 	}
 
 	if (types[TARGET_TYPE_TST]) {
+		make_act_t report;
+		make_rule(&make, MRULE(MSTR(STRV("cov"))), 1, &report);
+		add_coverage_command(&make, report, 0);
+		make_add_act(&make, root, report);
+
 		make_act_t def;
 		make_def(&make, STRV("_cov"), &def);
 		make_add_act(&make, root, def);
@@ -1511,21 +1455,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 		make_rule(&make, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))), 1, &cov);
 		make_if_add_true_act(&make, if_coverage, cov);
 
-		make_act_t if_gcda;
-		make_ifneq(&make, MSTR(STRV("$(GCDA_$(ARCH)_$(CONFIG))")), MSTR(STRV_NULL), &if_gcda);
-		make_rule_add_act(&make, cov, if_gcda);
-		make_cmd(&make, MCMD(STRV("genhtml -q -o $(DIR_TMP_COV) $$^")), &act);
-		make_if_add_true_act(&make, if_gcda, act);
-
-		make_act_t if_open;
-		make_ifeq(&make, MSTR(STRV("$(OPEN)")), MSTR(STRV("1")), &if_open);
-		make_if_add_true_act(&make, if_gcda, if_open);
-		make_cmd(&make, MCMD(STRV("$$(cbuild_run) open $(DIR_TMP_COV)index.html")), &act);
-		make_if_add_true_act(&make, if_open, act);
-
-		make_rule(&make, MRULE(MSTR(STRV("cov"))), 1, &cov);
-		make_rule_add_depend(&make, cov, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))));
-		make_if_add_true_act(&make, if_coverage, cov);
+		add_coverage_command(&make, cov, 1);
 
 		make_rule(&make, MRULE(MSTR(STRV("cov_$(ARCH)_$(CONFIG)"))), 1, &cov);
 		make_rule_add_depend(&make, cov, MRULE(MSTR(STRV("cov_$(ARCH)_Coverage"))));
@@ -1550,7 +1480,7 @@ static int gen_make(const gen_driver_t *drv, const proj_t *proj, strv_t proj_dir
 
 	str_free(&buf);
 
-	return ret;
+	return ret || (types[TARGET_TYPE_TST] && gen_coverage(drv->fs, build_dir));
 }
 
 static gen_driver_t make = {

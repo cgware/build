@@ -62,6 +62,12 @@ TEST(make_commands)
 	EXPECT_EQ(calls.commands[0], BUILD_COMPILE_MAKE);
 	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[0]), STRV("|ARCHS=host|CONFIGS=Debug|OPEN=0|all|test")));
 
+	opts.targets = STRV("all test cov");
+	commands_t mixed = {.fail_at = 1};
+	EXPECT_EQ(cbuild_compile(&opts, make, record, &mixed), 7);
+	EXPECT_EQ(mixed.count, 1);
+	EXPECT_NULL(strv_find(strv_cstr(mixed.lines[0]), STRV("|cov")));
+
 	opts.targets = opts.config = opts.arch = STRV_NULL;
 	calls.fail_at = 2;
 	EXPECT_EQ(cbuild_compile(&opts, make, record, &calls), 7);
@@ -91,8 +97,9 @@ TEST(cmake_commands)
 	EXPECT_EQ(calls.count, 3);
 	EXPECT_EQ(calls.commands[0], BUILD_CONFIGURE_CMAKE);
 	EXPECT_EQ(calls.commands[1], BUILD_COMPILE_CMAKE);
-	strv_t settings = STRV("|-G|Visual Studio 18 2026|-D|ARCHS=x64;x86|-D|CONFIGS=Debug;Release|-DOPEN=1");
+	strv_t settings = STRV("|-G|Visual Studio 18 2026|-D|ARCHS=x64;x86|-D|CONFIGS=Debug;Release");
 	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[0]), settings));
+	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[1]), STRV("|CBUILD_OPEN=0|")));
 	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[1]), STRV("|--config|Debug|--target|all_build|cbuild-run-tests")));
 	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[2]), STRV("|--config|Release|--target|all_build|cbuild-run-tests")));
 
@@ -107,6 +114,23 @@ TEST(cmake_commands)
 	EXPECT_EQ(calls.commands[1], BUILD_COMPILE_CMAKE);
 	EXPECT_NULL(strv_find(strv_cstr(calls.lines[1]), STRV("--config")));
 	EXPECT_NULL(strv_find(strv_cstr(calls.lines[1]), STRV("--target")));
+
+	calls = (commands_t){0};
+	opts.cmake_generator = STRV("Ninja Multi-Config");
+	opts.targets = STRV("cov test");
+	opts.open = 1;
+	EXPECT_EQ(cbuild_compile(&opts, cmake, record, &calls), 0);
+	EXPECT_EQ(calls.count, 3);
+	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[0]), STRV("|--config|Debug|--target|cbuild-run-tests")));
+	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[1]), STRV("|--config|Release|--target|cbuild-run-tests")));
+	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[2]), STRV("|CBUILD_OPEN=1|")));
+	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[2]), STRV("|--target|cov")));
+
+	calls = (commands_t){0};
+	opts.targets = STRV("cov");
+	EXPECT_EQ(cbuild_compile(&opts, cmake, record, &calls), 0);
+	EXPECT_EQ(calls.count, 1);
+	EXPECT_NOT_NULL(strv_find(strv_cstr(calls.lines[0]), STRV("|--target|cov")));
 
 	END;
 }
@@ -238,6 +262,9 @@ TEST(progress_lines)
 	EXPECT_EQ(strv_eq(line.target, STRV("lib")), 1);
 	line = cbuild_parse_line(&parser, BUILD_COMPILE_MAKE, STRV("CBUILD_TARGET not a marker"));
 	EXPECT_EQ(line.marker, 0);
+	EXPECT_EQ(line.target.len, 0);
+	line = cbuild_parse_line(&parser, BUILD_COMPILE_MAKE, STRV("CBUILD_COVERAGE   Lines: 100.0% (2/2)\n"));
+	EXPECT_EQ(strv_eq(line.summary, STRV("  Lines: 100.0% (2/2)\n")), 1);
 	EXPECT_EQ(line.target.len, 0);
 
 	END;

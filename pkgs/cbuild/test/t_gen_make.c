@@ -58,15 +58,12 @@ TEST(gen_make_proj_build_dir)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ := .." SEP ".." SEP "\n"
@@ -145,11 +142,8 @@ TEST(gen_make_proj_build_dir)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n"
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
@@ -180,15 +174,12 @@ TEST(gen_make_proj_empty)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ :=\n"
@@ -267,11 +258,8 @@ TEST(gen_make_proj_empty)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n"
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
@@ -302,15 +290,12 @@ TEST(gen_make_proj_name)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ :=\n"
@@ -389,11 +374,8 @@ TEST(gen_make_proj_name)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n"
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
@@ -424,15 +406,12 @@ TEST(gen_make_proj_unknown)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ :=\n"
@@ -511,11 +490,8 @@ TEST(gen_make_proj_unknown)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n"
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
@@ -559,15 +535,12 @@ TEST(gen_make_proj_exe)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ :=\n"
@@ -646,14 +619,11 @@ TEST(gen_make_proj_exe)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3491);
-	EXPECT_STRN(tmp.data + 3491,
+		    3200);
+	EXPECT_STRN(tmp.data + 3200,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -699,7 +669,7 @@ TEST(gen_make_proj_exe)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3491);
+		    tmp.len - 3200);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -729,15 +699,12 @@ TEST(gen_make_proj_lib)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ :=\n"
@@ -816,15 +783,12 @@ TEST(gen_make_proj_lib)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3491);
+		    3200);
 
-	EXPECT_STRN(tmp.data + 3491,
+	EXPECT_STRN(tmp.data + 3200,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -835,8 +799,6 @@ TEST(gen_make_proj_lib)
 		    "" EXPECTED_BUILD_FLAGS ""
 		    "define _lib\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_LIB_FILE)\n"
-		    "\n"
-		    "GCDA_$(ARCH)_$(CONFIG) += $(PKGSRC_GCDA)\n"
 		    "\n"
 		    "all: $(if $(filter $(CONFIG),$(CONFIGS)),$(PN)_$(TN)_$(ARCH)_$(CONFIG)/compile)\n"
 		    "\n"
@@ -869,7 +831,7 @@ TEST(gen_make_proj_lib)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3491);
+		    tmp.len - 3200);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -916,15 +878,12 @@ TEST(gen_make_proj_ext)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ :=\n"
@@ -1003,15 +962,12 @@ TEST(gen_make_proj_ext)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n",
-		    3491);
+		    3200);
 
-	EXPECT_STRN(tmp.data + 3491,
+	EXPECT_STRN(tmp.data + 3200,
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
 		    "\n"
@@ -1063,7 +1019,7 @@ TEST(gen_make_proj_ext)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n",
-		    tmp.len - 3491);
+		    tmp.len - 3200);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -1092,6 +1048,7 @@ TEST(gen_make_proj_test)
 
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_test(&com, STRV("M")), 0);
+	EXPECT_EQ(fs_isfile(&com.fs, STRV("coverage.sh")), 1);
 
 	char buf[7680] = {0};
 	str_t tmp      = STRB(buf, 0);
@@ -1100,15 +1057,12 @@ TEST(gen_make_proj_test)
 	EXPECT_STRN(tmp.data,
 		    "ARCHS := host\n"
 		    "CONFIGS := Debug\n"
-		    "OPEN := 1\n"
+		    "OPEN := 0\n"
 		    "\n"
 		    "BUILD_CONFIGS := $(CONFIGS) $(if $(filter cov cov_% %/cov,$(MAKECMDGOALS)),$(filter-out $(CONFIGS),Coverage))\n"
 		    "\n"
 		    "EXT_LIB := .a\n"
 		    "EXT_EXE :=\n"
-		    "\n"
-		    "LCOV_IGNORE_UNUSED := $(shell lcov --version 2>/dev/null | awk '/version ([2-9]|[1-9][0-9])/ { printf \"%s\", "
-		    "\"--ignore-errors unused\" }')\n"
 		    "\n"
 		    "CP := cp\n"
 		    "DIR_PROJ :=\n"
@@ -1187,11 +1141,8 @@ TEST(gen_make_proj_test)
 		    "PKGINC_H = $(shell find $(DIR_PKG_INC) -type f -name '*.h' 2>/dev/null)\n"
 		    "\n"
 		    "PKGSRC_OBJ = $(patsubst $(DIR_PKG_SRC)%.c,$(DIR_OUT_INT_SRC)%.o,$(PKGSRC_C))\n"
-		    "PKGSRC_GCDA = $(patsubst %.o,%.gcda,$(PKGSRC_OBJ))\n"
 		    "PKGDRV_OBJ = $(patsubst $(DIR_PKG_DRV)%.c,$(DIR_OUT_DRV_PKG)%.o,$(PKGDRV_C))\n"
-		    "PKGDRV_GCDA = $(patsubst %.o,%.gcda,$(PKGDRV_OBJ))\n"
 		    "PKGTST_OBJ = $(patsubst $(DIR_PKG_TST)%.c,$(DIR_OUT_INT_TST)%.o,$(PKGTST_C))\n"
-		    "PKGTST_GCDA = $(patsubst %.o,%.gcda,$(PKGTST_OBJ))\n"
 		    "\n"
 		    "ARCH = $1\n"
 		    "CONFIG = $2\n"
@@ -1202,10 +1153,9 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "" EXPECTED_BUILD_FLAGS ""
 		    "cbuild_run = $(if $(CBUILD_LAUNCHER),\"$$CBUILD_LAUNCHER\" --run)\n"
-		    "COV_PROFILE_DIR = $(abspath $(DIR_OUT_INT)$(PN)/cov)\n"
 		    "\n",
-		    4033);
-	EXPECT_STRN(tmp.data + 4033,
+		    3689);
+	EXPECT_STRN(tmp.data + 3689,
 		    "define _test\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG) := $(DIR_OUT_TST_FILE)\n"
 		    "\n"
@@ -1224,31 +1174,12 @@ TEST(gen_make_proj_test)
 		    "\t@touch $(DIR_OUT_INT)$(PN)/.test\n"
 		    "\n"
 		    "ifeq ($(CONFIG),Coverage)\n"
-		    "cov_$(ARCH)_$(CONFIG): $(DIR_OUT_INT)$(PN)/lcov.info\n"
+		    "cov: $(DIR_OUT_TST_FILE)\n"
 		    "\n"
-		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov: $(DIR_OUT_INT)$(PN)/lcov.info\n"
-		    "ifneq ($(PKGSRC_GCDA)$(PKGDRV_GCDA),)\n"
-		    "\tmkdir -pv $(DIR_TMP_COV)\n"
-		    "\tgenhtml -q -o $(DIR_TMP_COV) $$^\n"
-		    "ifeq ($(OPEN),1)\n"
-		    "\t$$(cbuild_run) open $(DIR_TMP_COV)index.html\n"
-		    "endif\n"
-		    "endif\n"
+		    "cov_$(ARCH)_$(CONFIG): $(DIR_OUT_TST_FILE)\n"
 		    "\n"
-		    "$(DIR_OUT_INT)$(PN)/lcov.info: $(DIR_OUT_TST_FILE)\n"
-		    "\trm -rf $(COV_PROFILE_DIR)\n"
-		    "\tmkdir -p $(COV_PROFILE_DIR)/capture\n"
-		    "\t$$(cbuild_run) env GCOV_PREFIX=$(COV_PROFILE_DIR) GCOV_PREFIX_STRIP=0 $(DIR_OUT_TST_FILE)\n"
-		    "ifneq ($(PKGSRC_GCDA)$(PKGDRV_GCDA),)\n"
-		    "\tfor data in $(abspath $(PKGSRC_GCDA) $(PKGDRV_GCDA)); do if [ -f \"$(COV_PROFILE_DIR)$$$$data\" ]; then "
-		    "dir=\"$(COV_PROFILE_DIR)/capture$$$${data%/*}\"; mkdir -p \"$$$$dir\" && "
-		    "cp \"$(COV_PROFILE_DIR)$$$$data\" \"$$$${data%.gcda}.gcno\" \"$$$$dir\" || exit 1; fi; done\n"
-		    "\tlcov -q -c -o $$@.tmp -d $(COV_PROFILE_DIR)/capture --include \"$(abspath $(DIR_PKG))/*\" $(LCOV_IGNORE_UNUSED) "
-		    "--exclude \"*/test/*\" "
-		    "--exclude \"*/example/*\"\n"
-		    "\tmv $$@.tmp $$@\n"
-		    "endif\n"
-		    "\trm -rf $(COV_PROFILE_DIR)\n"
+		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov: $(DIR_OUT_TST_FILE)\n"
+		    "\t@sh coverage.sh \"$(DIR_TMP_COV)\" \"$(OPEN)\" $$^\n"
 		    "\n"
 		    "else\n"
 		    "$(PN)_$(TN)_$(ARCH)_$(CONFIG)/cov: $(PN)_$(TN)_$(ARCH)_Coverage/cov\n"
@@ -1281,19 +1212,15 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "include $(DIR_BUILD)pkg.mk\n"
 		    "\n"
+		    "cov:\n"
+		    "\t@sh coverage.sh \"$(DIR_TMP_COV)\" \"$(OPEN)\" $^\n"
+		    "\n"
 		    "define _cov\n"
 		    ".PHONY: cov_$(ARCH)_$(CONFIG)\n"
 		    "\n"
 		    "ifeq ($(CONFIG),Coverage)\n"
 		    "cov_$(ARCH)_$(CONFIG):\n"
-		    "ifneq ($(GCDA_$(ARCH)_$(CONFIG)),)\n"
-		    "\tgenhtml -q -o $(DIR_TMP_COV) $$^\n"
-		    "ifeq ($(OPEN),1)\n"
-		    "\t$$(cbuild_run) open $(DIR_TMP_COV)index.html\n"
-		    "endif\n"
-		    "endif\n"
-		    "\n"
-		    "cov: cov_$(ARCH)_$(CONFIG)\n"
+		    "\t@sh coverage.sh \"$(DIR_TMP_COV)\" \"$(OPEN)\" $$^\n"
 		    "\n"
 		    "else\n"
 		    "cov_$(ARCH)_$(CONFIG): cov_$(ARCH)_Coverage\n"
@@ -1303,7 +1230,7 @@ TEST(gen_make_proj_test)
 		    "\n"
 		    "$(foreach a,$(ARCHS),$(foreach c,$(BUILD_CONFIGS),$(eval $(call _cov,$(a),$(c)))))\n"
 		    "\n",
-		    tmp.len - 4033);
+		    tmp.len - 3689);
 
 	fs_reads(&com.fs, STRV("pkg.mk"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -1313,6 +1240,12 @@ TEST(gen_make_proj_test)
 		    "$(PN)_$(TN)_OUT = $(DIR_OUT_TST)\n"
 		    "$(eval $(call test))\n",
 		    tmp.len);
+
+	EXPECT_EQ(fs_rmfile(&com.fs, STRV("coverage.sh")), 0);
+	EXPECT_EQ(fs_mkdir(&com.fs, STRV("coverage.sh")), 0);
+	gen_driver_t drv = t_gen_driver(STRV("M"));
+	drv.fs = &com.fs;
+	EXPECT_EQ(drv.gen(&drv, &com.proj, STRV_NULL, STRV_NULL), 1);
 
 	t_gen_free(&com);
 

@@ -1,5 +1,6 @@
 #include "gen.h"
 
+#include "coverage.h"
 #include "log.h"
 #include "path.h"
 #include "proj_graph.h"
@@ -603,11 +604,16 @@ static int gen_tgt(const proj_t *proj, const vars_t *vars, fs_t *fs, void *f, co
 		fs_writes(fs,
 			  f,
 			  STRV("list(APPEND test_dependencies ${PN}_${TN})\n"
+			       "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 			       "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"));
 		break;
 	}
 	default:
 		break;
+	}
+
+	if (target->type == TARGET_TYPE_EXE || target->type == TARGET_TYPE_LIB || target->type == TARGET_TYPE_DRV) {
+		fs_writes(fs, f, STRV("target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"));
 	}
 
 	if (target->type == TARGET_TYPE_EXE || target->type == TARGET_TYPE_LIB || target->type == TARGET_TYPE_TST) {
@@ -830,7 +836,7 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 	}
 	fs_writes(drv->fs, f, STRV(" LANGUAGES C)\n\n"));
 
-	fs_writes(drv->fs, f, STRV("option(OPEN \"Open HTML coverage report\" ON)\n\n"));
+	fs_writes(drv->fs, f, STRV("option(OPEN \"Open HTML coverage report\" OFF)\n\n"));
 
 	fs_writes(drv->fs,
 		  f,
@@ -847,17 +853,6 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "else()\n"
 		       "\tset(EXT_LIB .a)\n"
 		       "\tset(EXT_EXE )\n"
-		       "endif()\n"
-		       "\n"
-		       "execute_process(\n"
-		       "\tCOMMAND lcov --version\n"
-		       "\tOUTPUT_VARIABLE lcov_version\n"
-		       "\tERROR_QUIET\n"
-		       ")\n"
-		       "if(lcov_version MATCHES \"version ([2-9]|[1-9][0-9])\")\n"
-		       "\tset(LCOV_IGNORE_UNUSED --ignore-errors unused)\n"
-		       "else()\n"
-		       "\tset(LCOV_IGNORE_UNUSED )\n"
 		       "endif()\n"
 		       "\n"));
 
@@ -926,12 +921,13 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "\tset(CMAKE_EXE_LINKER_FLAGS_ASAN \"/DEBUG /INCREMENTAL:NO\")\n"
 		       "\tset(extra_configs ASan)\n"
 		       "elseif(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		       "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"
+		       "\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG}\")\n"
+		       "\tset(CMAKE_EXE_LINKER_FLAGS_COVERAGE \"--coverage\")\n"
 		       "\tset(CMAKE_C_FLAGS_ASAN \"" ASAN_CFLAGS "\")\n"
 		       "\tset(CMAKE_C_FLAGS_UBSAN \"" UBSAN_CFLAGS "\")\n"
 		       "\tset(extra_configs Coverage ASan UBSan)\n"
 		       "endif()\n"
-		       "foreach(config IN ITEMS ASan UBSan)\n"
+		       "foreach(config IN ITEMS Coverage ASan UBSan)\n"
 		       "\tif(config IN_LIST CONFIGS AND NOT config IN_LIST extra_configs)\n"
 		       "\t\tmessage(FATAL_ERROR \"${config} is unsupported by ${CMAKE_C_COMPILER_ID}\")\n"
 		       "\tendif()\n"
@@ -1138,48 +1134,59 @@ static int gen_cmake(const gen_driver_t *drv, const proj_t *proj, strv_t proj_di
 		       "if(test_dependencies)\n"
 		       "\tadd_dependencies(cbuild-run-tests ${test_dependencies})\n"
 		       "endif()\n"
-		       "\n"
-		       "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		       "\tif(_arch_count GREATER 0 AND _config_count GREATER 0 AND NOT CONFIGS STREQUAL \"Coverage\")\n"
-		       "\t\tset(coverage_dir \"${CMAKE_BINARY_DIR}/coverage\")\n"
-		       "\t\tadd_custom_target(cov\n"
-		       "\t\t\tCOMMAND ${CMAKE_COMMAND} -S \"${CMAKE_SOURCE_DIR}\" -B \"${coverage_dir}\" -G \"${CMAKE_GENERATOR}\"\n"
-		       "\t\t\t\t\"-DARCHS=${ARCHS}\" -DCONFIGS=Coverage -DOPEN=${OPEN}\n"
-		       "\t\t\tCOMMAND ${CMAKE_COMMAND} --build \"${coverage_dir}\" --config Coverage --target cov\n"
-		       "\t\t\tUSES_TERMINAL VERBATIM\n"
-		       "\t\t)\n"
-		       "\t\treturn()\n"
-		       "\tendif()\n"
-		       "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
-		       "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
-		       "if(counters)\n"
-		       "\tfile(REMOVE ${counters})\n"
-		       "endif()\n"
-		       "]=])\n"
-		       "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake\" [=[\n"
-		       "if(DEFINED ENV{CBUILD_LAUNCHER})\n"
-		       "\texecute_process(COMMAND \"$ENV{CBUILD_LAUNCHER}\" --run open \"${report}\")\n"
-		       "else()\n"
-		       "\texecute_process(COMMAND open \"${report}\")\n"
-		       "endif()\n"
-		       "]=])\n"
-		       "\tadd_custom_target(cov\n"
-		       "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
-		       "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
-		       "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
-		       "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
-		       "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude "
-		       "\\\"*/test/*\\\" --exclude \\\"*/example/*\\\"\\;\n"
-		       "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
-		       "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P "
-		       "${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
-		       "\t\tfi\n"
-		       "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
-		       "\t)\n"
-		       "\tif(test_dependencies)\n"
-		       "\t\tadd_dependencies(cov ${test_dependencies})\n"
-		       "\tendif()\n"
-		       "endif()\n"));
+		       "\n"));
+
+	int has_tests = 0;
+	uint i	      = 0;
+	const target_t *target;
+	list_foreach_all(&proj->targets, i, target)
+	{
+		if (target->type == TARGET_TYPE_TST) {
+			has_tests = 1;
+			break;
+		}
+	}
+
+	if (has_tests) {
+		ret |= gen_coverage(drv->fs, build_dir);
+		fs_writes(drv->fs,
+			  f,
+			  STRV("if(NOT Coverage IN_LIST extra_configs)\n"
+			       "\treturn()\n"
+			       "endif()\n"
+			       "if(_arch_count GREATER 0 AND _config_count GREATER 0)\n"
+			       "\tset(coverage_builds)\n"
+			       "\tset(coverage_lists)\n"
+			       "\tforeach(arch IN LISTS ARCHS)\n"
+			       "\t\tif(is_multi_config)\n"
+			       "\t\t\tset(dir \"${CMAKE_BINARY_DIR}/${arch}\")\n"
+			       "\t\telse()\n"
+			       "\t\t\tset(dir \"${CMAKE_BINARY_DIR}/${arch}-Coverage\")\n"
+			       "\t\t\tset(coverage_config -DCMAKE_BUILD_TYPE=Coverage)\n"
+			       "\t\tendif()\n"
+			       "\t\tadd_custom_target(cbuild-coverage-${arch}\n"
+			       "\t\t\tCOMMAND ${CMAKE_COMMAND} -S \"${CMAKE_SOURCE_DIR}\" -B \"${dir}\" -G \"${CMAKE_GENERATOR}\"\n"
+			       "\t\t\t\t-DARCHS= -DCONFIGS= \"-DARCH=${arch}\" ${coverage_config}\n"
+			       "\t\t\tCOMMAND ${CMAKE_COMMAND} --build \"${dir}\" --config Coverage --target cbuild-coverage-tests\n"
+			       "\t\t\tUSES_TERMINAL VERBATIM\n"
+			       "\t\t)\n"
+			       "\t\tlist(APPEND coverage_builds cbuild-coverage-${arch})\n"
+			       "\t\tlist(APPEND coverage_lists \"@${dir}/coverage-Coverage.txt\")\n"
+			       "\tendforeach()\n"
+			       "\tadd_custom_target(cov\n"
+			       "\t\tCOMMAND sh \"${CMAKE_SOURCE_DIR}/coverage.sh\" \"${DIR_TMP_COV}\" \"$<BOOL:${OPEN}>\" "
+			       "${coverage_lists}\n"
+			       "\t\tUSES_TERMINAL VERBATIM\n"
+			       "\t)\n"
+			       "\tadd_dependencies(cov ${coverage_builds})\n"
+			       "else()\n"
+			       "\tadd_custom_target(cbuild-coverage-tests)\n"
+			       "\tadd_dependencies(cbuild-coverage-tests ${test_dependencies})\n"
+			       "\tfile(GENERATE OUTPUT \"${CMAKE_BINARY_DIR}/coverage-$<CONFIG>.txt\" CONTENT \"${coverage_tests}\")\n"
+			       "endif()\n"));
+	} else {
+		fs_writes(drv->fs, f, STRV("add_custom_target(cov)\n"));
+	}
 
 	fs_close(drv->fs, f);
 

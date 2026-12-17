@@ -20,39 +20,19 @@
 	"endif()\n"                                                                                                                        \
 	"\n"
 
-#define EXPECTED_REPORT_VIEWER                                                                                                             \
-	"\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake\" [=[\n"                                                             \
-	"if(DEFINED ENV{CBUILD_LAUNCHER})\n"                                                                                               \
-	"\texecute_process(COMMAND \"$ENV{CBUILD_LAUNCHER}\" --run open \"${report}\")\n"                                                  \
-	"else()\n"                                                                                                                         \
-	"\texecute_process(COMMAND open \"${report}\")\n"                                                                                  \
-	"endif()\n"                                                                                                                        \
-	"]=])\n"
-
-#define EXPECTED_COVERAGE_BUILD                                                                                                            \
-	"\tif(_arch_count GREATER 0 AND _config_count GREATER 0 AND NOT CONFIGS STREQUAL \"Coverage\")\n"                                  \
-	"\t\tset(coverage_dir \"${CMAKE_BINARY_DIR}/coverage\")\n"                                                                         \
-	"\t\tadd_custom_target(cov\n"                                                                                                      \
-	"\t\t\tCOMMAND ${CMAKE_COMMAND} -S \"${CMAKE_SOURCE_DIR}\" -B \"${coverage_dir}\" -G \"${CMAKE_GENERATOR}\"\n"                     \
-	"\t\t\t\t\"-DARCHS=${ARCHS}\" -DCONFIGS=Coverage -DOPEN=${OPEN}\n"                                                                 \
-	"\t\t\tCOMMAND ${CMAKE_COMMAND} --build \"${coverage_dir}\" --config Coverage --target cov\n"                                      \
-	"\t\t\tUSES_TERMINAL VERBATIM\n"                                                                                                   \
-	"\t\t)\n"                                                                                                                          \
-	"\t\treturn()\n"                                                                                                                   \
-	"\tendif()\n"
-
 #define EXPECTED_CONFIGS                                                                                                                   \
 	"if(MSVC)\n"                                                                                                                       \
 	"\tset(CMAKE_C_FLAGS_ASAN \"/Zi /fsanitize=address\")\n"                                                                           \
 	"\tset(CMAKE_EXE_LINKER_FLAGS_ASAN \"/DEBUG /INCREMENTAL:NO\")\n"                                                                  \
 	"\tset(extra_configs ASan)\n"                                                                                                      \
 	"elseif(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"                                                                              \
-	"\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG} --coverage\")\n"                                                            \
+	"\tset(CMAKE_C_FLAGS_COVERAGE \"${CMAKE_C_FLAGS_DEBUG}\")\n"                                                                       \
+	"\tset(CMAKE_EXE_LINKER_FLAGS_COVERAGE \"--coverage\")\n"                                                                          \
 	"\tset(CMAKE_C_FLAGS_ASAN \"-O1 -g -fno-omit-frame-pointer -fsanitize=address\")\n"                                                \
 	"\tset(CMAKE_C_FLAGS_UBSAN \"-O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined\")\n"             \
 	"\tset(extra_configs Coverage ASan UBSan)\n"                                                                                       \
 	"endif()\n"                                                                                                                        \
-	"foreach(config IN ITEMS ASan UBSan)\n"                                                                                            \
+	"foreach(config IN ITEMS Coverage ASan UBSan)\n"                                                                                   \
 	"\tif(config IN_LIST CONFIGS AND NOT config IN_LIST extra_configs)\n"                                                              \
 	"\t\tmessage(FATAL_ERROR \"${config} is unsupported by ${CMAKE_C_COMPILER_ID}\")\n"                                                \
 	"\tendif()\n"                                                                                                                      \
@@ -126,7 +106,7 @@ TEST(gen_cmake_proj_build_dir)
 		    "\n"
 		    "project( LANGUAGES C)\n"
 		    "\n"
-		    "option(OPEN \"Open HTML coverage report\" ON)\n"
+		    "option(OPEN \"Open HTML coverage report\" OFF)\n"
 		    "\n"
 		    "set(ARCHS \"host\" CACHE STRING \"List of architectures to build\")\n"
 		    "list(LENGTH ARCHS _arch_count)\n"
@@ -143,17 +123,6 @@ TEST(gen_cmake_proj_build_dir)
 		    "\tset(EXT_EXE )\n"
 		    "endif()\n"
 		    "\n"
-		    "execute_process(\n"
-		    "\tCOMMAND lcov --version\n"
-		    "\tOUTPUT_VARIABLE lcov_version\n"
-		    "\tERROR_QUIET\n"
-		    ")\n"
-		    "if(lcov_version MATCHES \"version ([2-9]|[1-9][0-9])\")\n"
-		    "\tset(LCOV_IGNORE_UNUSED --ignore-errors unused)\n"
-		    "else()\n"
-		    "\tset(LCOV_IGNORE_UNUSED )\n"
-		    "endif()\n"
-		    "\n"
 		    "if(is_multi_config)\n"
 		    "\tset(CONFIG $<CONFIG>)\n"
 		    "else()\n"
@@ -168,9 +137,9 @@ TEST(gen_cmake_proj_build_dir)
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
 		    "\n",
-		    1093);
+		    864);
 
-	EXPECT_STRN(tmp.data + 1093,
+	EXPECT_STRN(tmp.data + 864,
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
@@ -251,37 +220,12 @@ TEST(gen_cmake_proj_build_dir)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    3017);
+		    3066);
 
-	EXPECT_STRN(tmp.data + 4110,
+	EXPECT_STRN(tmp.data + 3930,
 		    "" EXPECTED_TEST_TARGET ""
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "" EXPECTED_COVERAGE_BUILD ""
-		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
-		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
-		    "if(counters)\n"
-		    "\tfile(REMOVE ${counters})\n"
-		    "endif()\n"
-		    "]=])\n"
-		    "" EXPECTED_REPORT_VIEWER ""
-		    "\tadd_custom_target(cov\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
-		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
-		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
-		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude \\\"*/example/*\\\"\\;\n"
-		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
-		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P "
-		    "${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
-		    "\t\tfi\n"
-		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
-		    "\t)\n"
-		    "\tif(test_dependencies)\n"
-		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
-		    "\tendif()\n"
-		    "endif()\n",
-		    tmp.len - 4110);
+		    "add_custom_target(cov)\n",
+		    tmp.len - 3930);
 
 	t_gen_free(&com);
 
@@ -304,7 +248,7 @@ TEST(gen_cmake_proj_empty)
 		    "\n"
 		    "project( LANGUAGES C)\n"
 		    "\n"
-		    "option(OPEN \"Open HTML coverage report\" ON)\n"
+		    "option(OPEN \"Open HTML coverage report\" OFF)\n"
 		    "\n"
 		    "set(ARCHS \"host\" CACHE STRING \"List of architectures to build\")\n"
 		    "list(LENGTH ARCHS _arch_count)\n"
@@ -321,17 +265,6 @@ TEST(gen_cmake_proj_empty)
 		    "\tset(EXT_EXE )\n"
 		    "endif()\n"
 		    "\n"
-		    "execute_process(\n"
-		    "\tCOMMAND lcov --version\n"
-		    "\tOUTPUT_VARIABLE lcov_version\n"
-		    "\tERROR_QUIET\n"
-		    ")\n"
-		    "if(lcov_version MATCHES \"version ([2-9]|[1-9][0-9])\")\n"
-		    "\tset(LCOV_IGNORE_UNUSED --ignore-errors unused)\n"
-		    "else()\n"
-		    "\tset(LCOV_IGNORE_UNUSED )\n"
-		    "endif()\n"
-		    "\n"
 		    "if(is_multi_config)\n"
 		    "\tset(CONFIG $<CONFIG>)\n"
 		    "else()\n"
@@ -346,9 +279,9 @@ TEST(gen_cmake_proj_empty)
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
 		    "\n",
-		    1087);
+		    858);
 
-	EXPECT_STRN(tmp.data + 1087,
+	EXPECT_STRN(tmp.data + 858,
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
@@ -429,37 +362,12 @@ TEST(gen_cmake_proj_empty)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    3017);
+		    3066);
 
-	EXPECT_STRN(tmp.data + 4104,
+	EXPECT_STRN(tmp.data + 3924,
 		    "" EXPECTED_TEST_TARGET ""
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "" EXPECTED_COVERAGE_BUILD ""
-		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
-		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
-		    "if(counters)\n"
-		    "\tfile(REMOVE ${counters})\n"
-		    "endif()\n"
-		    "]=])\n"
-		    "" EXPECTED_REPORT_VIEWER ""
-		    "\tadd_custom_target(cov\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
-		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
-		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
-		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude \\\"*/example/*\\\"\\;\n"
-		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
-		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P "
-		    "${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
-		    "\t\tfi\n"
-		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
-		    "\t)\n"
-		    "\tif(test_dependencies)\n"
-		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
-		    "\tendif()\n"
-		    "endif()\n",
-		    tmp.len - 4104);
+		    "add_custom_target(cov)\n",
+		    tmp.len - 3924);
 
 	t_gen_free(&com);
 
@@ -482,7 +390,7 @@ TEST(gen_cmake_proj_name)
 		    "\n"
 		    "project(proj LANGUAGES C)\n"
 		    "\n"
-		    "option(OPEN \"Open HTML coverage report\" ON)\n"
+		    "option(OPEN \"Open HTML coverage report\" OFF)\n"
 		    "\n"
 		    "set(ARCHS \"host\" CACHE STRING \"List of architectures to build\")\n"
 		    "list(LENGTH ARCHS _arch_count)\n"
@@ -499,17 +407,6 @@ TEST(gen_cmake_proj_name)
 		    "\tset(EXT_EXE )\n"
 		    "endif()\n"
 		    "\n"
-		    "execute_process(\n"
-		    "\tCOMMAND lcov --version\n"
-		    "\tOUTPUT_VARIABLE lcov_version\n"
-		    "\tERROR_QUIET\n"
-		    ")\n"
-		    "if(lcov_version MATCHES \"version ([2-9]|[1-9][0-9])\")\n"
-		    "\tset(LCOV_IGNORE_UNUSED --ignore-errors unused)\n"
-		    "else()\n"
-		    "\tset(LCOV_IGNORE_UNUSED )\n"
-		    "endif()\n"
-		    "\n"
 		    "if(is_multi_config)\n"
 		    "\tset(CONFIG $<CONFIG>)\n"
 		    "else()\n"
@@ -524,9 +421,9 @@ TEST(gen_cmake_proj_name)
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
 		    "\n",
-		    1091);
+		    862);
 
-	EXPECT_STRN(tmp.data + 1091,
+	EXPECT_STRN(tmp.data + 862,
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
@@ -607,37 +504,12 @@ TEST(gen_cmake_proj_name)
 		    "\tendif()\n"
 		    "endif()\n"
 		    "\n",
-		    3017);
+		    3066);
 
-	EXPECT_STRN(tmp.data + 4108,
+	EXPECT_STRN(tmp.data + 3928,
 		    "" EXPECTED_TEST_TARGET ""
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "" EXPECTED_COVERAGE_BUILD ""
-		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
-		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
-		    "if(counters)\n"
-		    "\tfile(REMOVE ${counters})\n"
-		    "endif()\n"
-		    "]=])\n"
-		    "" EXPECTED_REPORT_VIEWER ""
-		    "\tadd_custom_target(cov\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
-		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
-		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
-		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude \\\"*/example/*\\\"\\;\n"
-		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
-		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P "
-		    "${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
-		    "\t\tfi\n"
-		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
-		    "\t)\n"
-		    "\tif(test_dependencies)\n"
-		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
-		    "\tendif()\n"
-		    "endif()\n",
-		    tmp.len - 4108);
+		    "add_custom_target(cov)\n",
+		    tmp.len - 3928);
 
 	t_gen_free(&com);
 
@@ -660,7 +532,7 @@ TEST(gen_cmake_proj_unknown)
 		    "\n"
 		    "project( LANGUAGES C)\n"
 		    "\n"
-		    "option(OPEN \"Open HTML coverage report\" ON)\n"
+		    "option(OPEN \"Open HTML coverage report\" OFF)\n"
 		    "\n"
 		    "set(ARCHS \"host\" CACHE STRING \"List of architectures to build\")\n"
 		    "list(LENGTH ARCHS _arch_count)\n"
@@ -677,17 +549,6 @@ TEST(gen_cmake_proj_unknown)
 		    "\tset(EXT_EXE )\n"
 		    "endif()\n"
 		    "\n"
-		    "execute_process(\n"
-		    "\tCOMMAND lcov --version\n"
-		    "\tOUTPUT_VARIABLE lcov_version\n"
-		    "\tERROR_QUIET\n"
-		    ")\n"
-		    "if(lcov_version MATCHES \"version ([2-9]|[1-9][0-9])\")\n"
-		    "\tset(LCOV_IGNORE_UNUSED --ignore-errors unused)\n"
-		    "else()\n"
-		    "\tset(LCOV_IGNORE_UNUSED )\n"
-		    "endif()\n"
-		    "\n"
 		    "if(is_multi_config)\n"
 		    "\tset(CONFIG $<CONFIG>)\n"
 		    "else()\n"
@@ -702,9 +563,9 @@ TEST(gen_cmake_proj_unknown)
 		    "set(DIR_TMP_COV ${DIR_TMP_REP}cov/)\n"
 		    "set(DIR_TMP_DL ${DIR_TMP}dl/)\n"
 		    "\n",
-		    1087);
+		    858);
 
-	EXPECT_STRN(tmp.data + 1087,
+	EXPECT_STRN(tmp.data + 858,
 		    "enable_testing()\n"
 		    "" EXPECTED_CONFIGS ""
 		    "\n"
@@ -791,9 +652,9 @@ TEST(gen_cmake_proj_unknown)
 		    "]=])\n"
 		    "\n"
 		    "\tinclude(pkg.cmake)\n",
-		    3251);
+		    3300);
 
-	EXPECT_STRN(tmp.data + 4338,
+	EXPECT_STRN(tmp.data + 4158,
 		    "\tif(cbuild_tests)\n"
 		    "\t\tset(test_file \"${CMAKE_CURRENT_BINARY_DIR}/cbuild_tests.cmake\")\n"
 		    "\t\tset_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES \"${test_file}\")\n"
@@ -825,33 +686,8 @@ TEST(gen_cmake_proj_unknown)
 		    "endif()\n"
 		    "\n"
 		    "" EXPECTED_TEST_TARGET ""
-		    "if(CMAKE_C_COMPILER_ID MATCHES \"GNU|Clang\")\n"
-		    "" EXPECTED_COVERAGE_BUILD ""
-		    "\tfile(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\" [=[\n"
-		    "file(GLOB_RECURSE counters \"${CMAKE_BINARY_DIR}/*.gcda\")\n"
-		    "if(counters)\n"
-		    "\tfile(REMOVE ${counters})\n"
-		    "endif()\n"
-		    "]=])\n"
-		    "" EXPECTED_REPORT_VIEWER ""
-		    "\tadd_custom_target(cov\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -P \"${CMAKE_CURRENT_BINARY_DIR}/reset_coverage.cmake\"\n"
-		    "\t\tCOMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure ${ctest_config}\n"
-		    "\t\tCOMMAND ${CMAKE_COMMAND} -E make_directory ${DIR_TMP_COV}\n"
-		    "\t\tCOMMAND if [ -n \\\"$$\\(find ${CMAKE_BINARY_DIR} -name *.gcda\\)\\\" ]\\; then \n"
-		    "\t\t\tlcov -q -c -o ${DIR_TMP_COV}lcov.info -d ${CMAKE_BINARY_DIR} ${LCOV_IGNORE_UNUSED} --exclude \\\"*/test/*\\\" "
-		    "--exclude \\\"*/example/*\\\"\\;\n"
-		    "\t\t\tgenhtml -q -o ${DIR_TMP_COV} ${DIR_TMP_COV}lcov.info\\;\n"
-		    "\t\t\t[ \\\"${OPEN}\\\" = \\\"1\\\" ] && ${CMAKE_COMMAND} -Dreport=${DIR_TMP_COV}index.html -P "
-		    "${CMAKE_CURRENT_BINARY_DIR}/open_report.cmake || true\\;\n"
-		    "\t\tfi\n"
-		    "\t\tWORKING_DIRECTORY ${CMAKE_BINARY_DIR}\n"
-		    "\t)\n"
-		    "\tif(test_dependencies)\n"
-		    "\t\tadd_dependencies(cov ${test_dependencies})\n"
-		    "\tendif()\n"
-		    "endif()\n",
-		    tmp.len - 4338);
+		    "add_custom_target(cov)\n",
+		    tmp.len - 4158);
 
 	fs_reads(&com.fs, STRV("pkg.cmake"), &tmp);
 	EXPECT_STRN(tmp.data,
@@ -900,6 +736,7 @@ TEST(gen_cmake_proj_exe)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -939,6 +776,7 @@ TEST(gen_cmake_proj_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1045,6 +883,7 @@ TEST(gen_cmake_proj_test)
 
 	t_gen_common_t com = {0};
 	EXPECT_EQ(t_gen_proj_test(&com, STRV("C")), 0);
+	EXPECT_EQ(fs_isfile(&com.fs, STRV("coverage.sh")), 1);
 
 	char buf[2048] = {0};
 	str_t tmp      = STRB(buf, 0);
@@ -1067,6 +906,7 @@ TEST(gen_cmake_proj_test)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
+		    "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -1132,6 +972,7 @@ TEST(gen_cmake_pkg_exe)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}src/${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1172,6 +1013,7 @@ TEST(gen_cmake_pkg_exe_inc_priv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}src)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1211,6 +1053,7 @@ TEST(gen_cmake_pkg_exe_out)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1251,6 +1094,7 @@ TEST(gen_cmake_pkg_exe_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE _lib)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1266,6 +1110,7 @@ TEST(gen_cmake_pkg_exe_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1308,6 +1153,7 @@ TEST(gen_cmake_pkg_exe_drv)
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_drv>)\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE $<TARGET_PROPERTY:_drv,INTERFACE_INCLUDE_DIRECTORIES>)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1321,6 +1167,7 @@ TEST(gen_cmake_pkg_exe_drv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1389,6 +1236,7 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE _lib)\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_drv1> $<TARGET_OBJECTS:_drv2>)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1402,6 +1250,7 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _drv2)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n"
@@ -1413,6 +1262,7 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _lib)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n"
@@ -1425,6 +1275,7 @@ TEST(gen_cmake_pkg_exe_transitive_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1512,6 +1363,7 @@ TEST(gen_cmake_pkg_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}src/${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1553,6 +1405,7 @@ TEST(gen_cmake_pkg_lib_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1612,6 +1465,7 @@ TEST(gen_cmake_pkg_lib_src_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1653,6 +1507,7 @@ TEST(gen_cmake_pkg_lib_inc_priv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}src)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1693,6 +1548,7 @@ TEST(gen_cmake_pkg_lib_out)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1734,6 +1590,7 @@ TEST(gen_cmake_pkg_lib_drv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _drv)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1748,6 +1605,7 @@ TEST(gen_cmake_pkg_lib_drv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1783,6 +1641,7 @@ TEST(gen_cmake_pkg_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}drivers/${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1819,6 +1678,7 @@ TEST(gen_cmake_pkg_drv_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1855,6 +1715,7 @@ TEST(gen_cmake_pkg_drv_inc_priv)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}drivers)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1891,6 +1752,7 @@ TEST(gen_cmake_pkg_drv_out)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1929,6 +1791,7 @@ TEST(gen_cmake_pkg_drv_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -1943,6 +1806,7 @@ TEST(gen_cmake_pkg_drv_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC _lib)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -1981,6 +1845,7 @@ TEST(gen_cmake_pkg_test)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
+		    "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2023,6 +1888,7 @@ TEST(gen_cmake_pkg_test_inc_priv)
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE ${DIR_PKG}test)\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
+		    "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2064,6 +1930,7 @@ TEST(gen_cmake_pkg_test_out)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
+		    "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2105,6 +1972,7 @@ TEST(gen_cmake_pkg_test_lib)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2122,6 +1990,7 @@ TEST(gen_cmake_pkg_test_lib)
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE _lib)\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
+		    "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2164,6 +2033,7 @@ TEST(gen_cmake_pkg_test_drv)
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_>)\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
+		    "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2177,6 +2047,7 @@ TEST(gen_cmake_pkg_test_drv)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2234,6 +2105,7 @@ TEST(gen_cmake_pkg_test_drv_inc)
 		    "target_sources(${PN}_${TN} PRIVATE $<TARGET_OBJECTS:_>)\n"
 		    "target_include_directories(${PN}_${TN} PRIVATE $<TARGET_PROPERTY:_,INTERFACE_INCLUDE_DIRECTORIES>)\n"
 		    "list(APPEND test_dependencies ${PN}_${TN})\n"
+		    "string(APPEND coverage_tests \"$<TARGET_FILE:${PN}_${TN}>\\n\")\n"
 		    "string(APPEND cbuild_tests \"cbuild_add_test([=[${PN}_${TN}]=] [=[$<TARGET_FILE:${PN}_${TN}>]=])\\n\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
@@ -2248,6 +2120,7 @@ TEST(gen_cmake_pkg_test_drv_inc)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} OBJECT ${${PN}_${TN}_src})\n"
 		    "target_include_directories(${PN}_${TN} PUBLIC ${DIR_PKG}include)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
 		    ")\n",
@@ -2285,6 +2158,7 @@ TEST(gen_cmake_pkg_multi)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2309,6 +2183,7 @@ TEST(gen_cmake_pkg_multi)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2348,6 +2223,7 @@ TEST(gen_cmake_pkg_depends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2374,6 +2250,7 @@ TEST(gen_cmake_pkg_depends)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE lib_)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2413,6 +2290,7 @@ TEST(gen_cmake_pkg_rdepends)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2439,6 +2317,7 @@ TEST(gen_cmake_pkg_rdepends)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC base_)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2465,6 +2344,7 @@ TEST(gen_cmake_pkg_rdepends)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PUBLIC base_)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -2491,6 +2371,7 @@ TEST(gen_cmake_pkg_rdepends)
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
 		    "target_link_libraries(${PN}_${TN} PRIVATE lib1_ lib2_)\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -3067,6 +2948,7 @@ TEST(gen_cmake_pkg_ext_dep_lib)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_library(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"
@@ -3136,6 +3018,7 @@ TEST(gen_cmake_pkg_ext_dep_exe)
 		    "file(GLOB_RECURSE ${PN}_${TN}_src_platform ${DIR_PKG}${system}/*.c)\n"
 		    "list(APPEND ${PN}_${TN}_src ${${PN}_${TN}_src_platform})\n"
 		    "add_executable(${PN}_${TN} ${${PN}_${TN}_src})\n"
+		    "target_compile_options(${PN}_${TN} PRIVATE \"$<$<CONFIG:Coverage>:--coverage>\")\n"
 		    "" EXPECTED_PRE_LINK ""
 		    "set_target_properties(${PN}_${TN} PROPERTIES\n"
 		    "\tOUTPUT_NAME \"${PN}\"\n"

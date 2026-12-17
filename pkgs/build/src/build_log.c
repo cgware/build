@@ -69,16 +69,25 @@ typedef struct command_output_s {
 	strbuf_t seen;
 	build_command_t command;
 	unsigned int total;
+	int summary;
 	cbuild_output_t parser;
 } command_output_t;
 
 static int handle_output_line(command_output_t *output)
 {
-	strv_t line = STRVS(output->line);
+	strv_t line	    = STRVS(output->line);
 	cbuild_line_t event = cbuild_parse_line(&output->parser, output->command, line);
+	if (event.summary.len) {
+		output->summary = 1;
+		line		= event.summary;
+		dputs(DST_STD(), line);
+		cfs_flush(stdout);
+	}
+
 	if (!event.marker && (cfs_write(output->log->file, line.data, line.len) || cfs_flush(output->log->file))) {
 		return 1;
 	}
+
 	if (event.diagnostic) {
 		dputs(DST_FILE(stderr), line);
 		cfs_flush(stderr);
@@ -211,7 +220,7 @@ int build_log_command(build_log_t *log, const char *const argv[], build_command_
 
 		failed		   = err != CERR_OK || exit_code != 0;
 		unsigned int count = output.seen.off.cnt;
-		if (command != BUILD_CONFIGURE_CMAKE && (!output.total || output.total != count)) {
+		if (!output.summary && command != BUILD_CONFIGURE_CMAKE && (!output.total || output.total != count)) {
 			c_printf("%s %u target%s\n", failed ? "Started" : "Built", count, count == 1 ? "" : "s");
 		}
 	}

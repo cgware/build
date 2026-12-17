@@ -159,7 +159,7 @@ jobs:
           sudo apt-get install -y lcov
 
       - name: Collect library coverage
-        run: ./bin/bootstrap/build -g M -a host -c Coverage -t cov -O 0
+        run: ./bin/bootstrap/build -t cov
 
       - name: Publish coverage
         uses: coverallsapp/github-action@v2

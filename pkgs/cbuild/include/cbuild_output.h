@@ -13,6 +13,7 @@ typedef struct cbuild_output_s {
 
 typedef struct cbuild_line_s {
 	strv_t target;
+	strv_t summary;
 	int marker;
 	int diagnostic;
 } cbuild_line_t;

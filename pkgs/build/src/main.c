@@ -144,7 +144,7 @@ int main(int argc, const char **argv)
 		OPT('c', "config", OPT_STR, "<config>", "Specify configurations to build", &options.config, {0}, OPT_OPT),
 		OPT('B', "gen-build", OPT_STR, "<path>", "Specify generator build directory", &options.generator_dir, {0}, OPT_OPT),
 		OPT('G', "gen-gen", OPT_STR, "<generator-generator>", "Specify generator generator", &options.cmake_generator, {0}, OPT_OPT),
-		OPT('O', "open", OPT_BOOL, "<0/1>", "Open", &options.open, {0}, OPT_OPT),
+		OPT('O', "open", OPT_BOOL, "<0/1>", "Open the HTML coverage report", &options.open, {0}, OPT_OPT),
 		OPT('S', "generate", OPT_NONE, NULL, "Only generate", &generate, {0}, OPT_OPT),
 		OPT('C', "compile", OPT_NONE, NULL, "Only compile", &options.compile_only, {0}, OPT_OPT),
 		OPT('d', "develop", OPT_NONE, NULL, "Use development dependency URLs", &options.develop, {0}, OPT_OPT),

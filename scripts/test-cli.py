@@ -203,18 +203,76 @@ class Compilation(CLI):
             with self.subTest(generator=generator):
                 self.write(f"{generator}/build.cfg")
                 self.write(f"{generator}/src/lib.c", "int value(void) { return 1; }\n")
-                self.write(f"{generator}/test/main.c", "int value(void); int main(void) { return value() != 1; }\n")
-                args = ("-p", generator, "-g", generator, "-O", "0")
+                self.write(f"{generator}/test/main.c",
+                           '#include <stdio.h>\nint value(void); int main(void) { puts("test ran"); return value() != 1; }\n')
+                args = ("-p", generator, "-g", generator)
                 project = self.root / generator
                 debug = project / "bin/host-Debug/test" / generator
                 coverage = project / "bin/host-Coverage/test" / generator
-                self.cli(*args, "-t", "cov")
+                report = project / "tmp/report/cov"
+                tools = project / "tools"
+                path = str(tools) + os.pathsep + os.environ["PATH"]
+                viewer = self.write(f"{generator}/tools/open", '#!/bin/sh\necho "$1" > "$0.log"\n')
+                viewer.chmod(0o755)
+                result = self.cli(*args, "-t", "cov", path=path)
                 self.assertFalse(debug.exists())
                 self.assertTrue(coverage.is_file())
-                self.assertTrue((project / "tmp/report/cov/index.html").is_file())
-                self.cli(*args, "-t", "all test cov")
+                self.assertTrue((report / "index.html").is_file())
+                self.assertFalse((tools / "open.log").exists())
+                self.assertIn("Lines:", result.stdout)
+                self.assertIn("Functions:", result.stdout)
+                self.assertNotIn("Branches:", result.stdout)
+                self.assertIn(f"Report: {report.resolve()}/index.html", result.stdout)
+                trace = (report / "lcov.info").read_text()
+                self.assertIn("/src/lib.c", trace)
+                self.assertNotIn("/test/main.c", trace)
+
+                built = coverage.stat().st_mtime_ns
+                result = self.cli(*args, "-C", "-t", "cov", "-O", "1", path=path)
+                self.assertEqual(result.stdout.splitlines().count("test ran"), 1)
+                self.assertEqual(coverage.stat().st_mtime_ns, built)
+                self.assertIn("DA:1,1", (report / "lcov.info").read_text().splitlines())
+                self.assertEqual((tools / "open.log").read_text().strip(), str(report.resolve() / "index.html"))
+
+                result = self.cli(*args, "-t", "all test cov")
+                self.assertEqual(result.stdout.splitlines().count("test ran"), 2)
                 self.assertTrue(debug.is_file())
                 self.assertTrue(coverage.is_file())
+                previous = (report / "lcov.info").read_bytes()
+                for tool in ("lcov", "genhtml"):
+                    with self.subTest(tool=tool):
+                        broken = self.write(f"{generator}/tools/{tool}", """#!/bin/sh
+if [ "$1" = --version ]; then echo "LCOV version 2.0"; exit 0; fi
+exit 1
+""")
+                        broken.chmod(0o755)
+                        self.cli(*args, "-C", "-t", "cov", path=path, status=1)
+                        self.assertEqual((report / "lcov.info").read_bytes(), previous)
+                        broken.unlink()
+
+                self.write(f"{generator}/test/main.c", "int main(void) { return 1; }\n")
+                self.cli(*args, "-C", "-t", "cov", status=1)
+                self.assertEqual((report / "lcov.info").read_bytes(), previous)
+                self.assertTrue((report / "index.html").is_file())
+
+    @unittest.skipUnless(shutil.which("lcov") and shutil.which("genhtml"), "Requires LCOV")
+    def test_branch_coverage(self):
+        for generator in ("M", "C"):
+            with self.subTest(generator=generator):
+                self.write(f"{generator}/src/first.c", "int first(int x) { if (x) return 1; return 0; }\n")
+                self.write(f"{generator}/src/second.c", "int second(int x) { if (x) return 1; return 0; }\n")
+                self.write(f"{generator}/test/main.c", """int first(int);
+int second(int);
+int main(void) { return first(0) || !first(1) || second(0); }
+""")
+                result = self.cli("-p", generator, "-g", generator, "-t", "cov")
+                self.assertIn("  Branches:  75.0% (3/4)", result.stdout.splitlines())
+                report = self.root / generator / "tmp/report/cov"
+                trace = (report / "lcov.info").read_text().splitlines()
+                self.assertEqual(trace.count("BRF:2"), 2)
+                self.assertIn("BRH:2", trace)
+                self.assertIn("BRH:1", trace)
+                self.assertIn("Branches", (report / "index.html").read_text())
 
     def test_make_rebuild_after_instrumentation_changes(self):
         self.write("src/main.c", "int main(void) { return 0; }\n")

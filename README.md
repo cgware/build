@@ -70,16 +70,28 @@ component is installed. MSVC does not support `UBSan`.
 
 ## Collect coverage
 
-With GCC, LCOV and genhtml installed, run `build -t cov -O 0` to generate
-`tmp/report/cov/index.html` without opening a browser. Make and CMake
-automatically build the tests and their dependencies in the separate
-`Coverage` configuration. For the host architecture, the instrumented
-binaries go in `bin/host-Coverage/`. Debug and Release stay uninstrumented.
+With GCC, LCOV and genhtml installed, run `build -t cov`. Make and CMake
+build the tests and their dependencies in the separate `Coverage`
+configuration. Each invocation reruns the tests with fresh counters and
+reuses unchanged objects. Debug and Release stay uninstrumented.
 
-Use `build -c Coverage -t "all cov" -O 0` to instrument application binaries
-as well. When rebuilding this project, run the build from the bootstrap,
-Debug or Release CLI so the running process never writes counters for an
-older version of itself.
+| Command | Result |
+| --- | --- |
+| `build -t cov` | Print line, function, and branch coverage and the report path. |
+| `build -t cov -O 1` | Also open the HTML report. |
+| `build -a "x64 x86" -t cov` | Merge both architectures into one report. |
+| `build -t "all test cov"` | Build and test the selected configuration, then collect coverage separately. |
+| `build -c Coverage` | Build instrumented application and test binaries without collecting a report. |
+| `build -c Coverage -t test` | Run the usual test target with instrumentation. |
+
+The branch count shows how many possible outcomes the tests exercised.
+The summary omits this row when there are no branches to measure.
+
+Both generators use the same generated shell script to produce
+`tmp/report/cov/lcov.info` and `tmp/report/cov/index.html`. Failed tests
+or report generation leave the previous successful report in place.
+When rebuilding this project, use the bootstrap, Debug or Release CLI so
+the running process cannot write counters for an older version of itself.
 
 ## Using cbuild from C
 

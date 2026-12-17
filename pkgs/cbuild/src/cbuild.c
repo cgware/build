@@ -22,10 +22,9 @@ cbuild_options_t cbuild_defaults(void)
 #else
 		.cmake_generator = STRV("Unix Makefiles"),
 #endif
-		.arch    = STRV("host"),
-		.config  = STRV("Debug"),
+		.arch	 = STRV("host"),
+		.config	 = STRV("Debug"),
 		.targets = STRV("all"),
-		.open    = 1,
 	};
 }
 
@@ -40,8 +39,8 @@ strv_t cbuild_default_generator(void)
 
 static int build_path(path_t *path, strv_t project, strv_t dir)
 {
-	return project.len + dir.len + 3 > sizeof(path->data) || !path_init(path, project) ||
-	       !path_merge(path, dir) || !path_push(path, STRV(""));
+	return project.len + dir.len + 3 > sizeof(path->data) || !path_init(path, project) || !path_merge(path, dir) ||
+	       !path_push(path, STRV(""));
 }
 
 int cbuild_generate(const cbuild_options_t *options, const gen_driver_t *driver, fs_t *fs, dst_t report, dst_t errors)
@@ -51,8 +50,8 @@ int cbuild_generate(const cbuild_options_t *options, const gen_driver_t *driver,
 	}
 
 	gen_driver_t gen = *driver;
-	gen.fs = fs;
-	gen.alloc = fs->alloc;
+	gen.fs		 = fs;
+	gen.alloc	 = fs->alloc;
 	path_t dir, build;
 	if (build_path(&dir, options->project, STRV_NULL) || build_path(&build, options->project, options->build_dir)) {
 		return 1;
@@ -90,8 +89,14 @@ static char *next_word(str_t *str, size_t *off)
 	return word;
 }
 
+static int run_command(const runner_t *runner, arr_t *argv, build_command_t command)
+{
+	const char *end = NULL;
+	return arr_addv(argv, &end, NULL) ? 1 : runner->run(runner->user, argv->data, command);
+}
+
 static int run_targets(const runner_t *runner, const char *const options[], size_t count, strv_t targets, int visual_studio,
-		       build_command_t command)
+		       int last_config, build_command_t command)
 {
 	arr_t argv  = {0};
 	str_t names = strn(targets.len ? targets.data : "", targets.len, targets.len + 1);
@@ -104,21 +109,33 @@ static int run_targets(const runner_t *runner, const char *const options[], size
 			}
 		}
 
-		size_t off = 0;
+		uint first_target = argv.cnt;
+		int coverage	  = 0;
+		size_t off	  = 0;
 		const char *word;
 		while ((word = next_word(&names, &off))) {
+			if (strv_eq(strv_cstr(word), STRV("cov"))) {
+				coverage = 1;
+				continue;
+			}
+
 			if (visual_studio && strv_eq(strv_cstr(word), STRV("all"))) {
 				word = "all_build";
 			} else if (command == BUILD_COMPILE_CMAKE && strv_eq(strv_cstr(word), STRV("test"))) {
 				word = "cbuild-run-tests";
 			}
+
 			ret |= arr_addv(&argv, &word, NULL);
 		}
 
-		const char *end = NULL;
-		ret |= arr_addv(&argv, &end, NULL);
-		if (!ret) {
-			ret = runner->run(runner->user, argv.data, command);
+		if (!ret && (!coverage || argv.cnt > first_target)) {
+			ret = run_command(runner, &argv, command);
+		}
+
+		if (!ret && coverage && last_config) {
+			arr_reset(&argv, first_target);
+			word = "cov";
+			ret  = arr_addv(&argv, &word, NULL) ? 1 : run_command(runner, &argv, command);
 		}
 	}
 
@@ -129,9 +146,9 @@ static int run_targets(const runner_t *runner, const char *const options[], size
 }
 
 static int configure_cmake(const runner_t *runner, const char *build_path, const char *genbuild_path, const char *generator, str_t *arch,
-			   str_t *conf, int open)
+			   str_t *conf)
 {
-	const char *argv[13] = {"cmake", "-S", build_path, "-B", genbuild_path, "-G", generator};
+	const char *argv[12] = {"cmake", "-S", build_path, "-B", genbuild_path, "-G", generator};
 	size_t count	     = 7;
 	str_t *settings[]    = {arch, conf};
 	for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
@@ -145,16 +162,17 @@ static int configure_cmake(const runner_t *runner, const char *build_path, const
 			argv[count++] = settings[i]->data;
 		}
 	}
-	argv[count++] = open ? "-DOPEN=1" : "-DOPEN=0";
-	argv[count]   = NULL;
+	argv[count] = NULL;
 	return runner->run(runner->user, argv, BUILD_CONFIGURE_CMAKE);
 }
 
-static int compile_cmake(const runner_t *runner, const char *build_path, strv_t targets, strv_t configurations, strv_t generator)
+static int compile_cmake(const runner_t *runner, const char *build_path, const cbuild_options_t *opts)
 {
-	int visual_studio = strv_starts_with(generator, STRV("Visual Studio "));
-	int multi_config  = visual_studio || strv_eq(generator, STRV("Ninja Multi-Config")) || strv_eq(generator, STRV("Xcode"));
-	str_t configs = strn(configurations.len ? configurations.data : "", configurations.len, configurations.len + 1);
+	strv_t generator      = opts->cmake_generator;
+	strv_t configurations = opts->config;
+	int visual_studio     = strv_starts_with(generator, STRV("Visual Studio "));
+	int multi_config      = visual_studio || strv_eq(generator, STRV("Ninja Multi-Config")) || strv_eq(generator, STRV("Xcode"));
+	str_t configs	      = strn(configurations.len ? configurations.data : "", configurations.len, configurations.len + 1);
 	if (!configs.data) {
 		return 1;
 	}
@@ -163,19 +181,23 @@ static int compile_cmake(const runner_t *runner, const char *build_path, strv_t 
 	const char *config = next_word(&configs, &off);
 	int ret;
 	do {
+		const char *next      = multi_config ? next_word(&configs, &off) : NULL;
 		int use_config	      = multi_config && config;
 		const char *options[] = {"cmake",
 					 "-E",
 					 "env",
 					 "CBUILD_PROGRESS=1",
+					 opts->open ? "CBUILD_OPEN=1" : "CBUILD_OPEN=0",
 					 "cmake",
 					 "--build",
 					 build_path,
 					 use_config ? "--config" : NULL,
 					 use_config ? config : NULL,
-					 targets.len ? "--target" : NULL};
-		ret = run_targets(runner, options, sizeof(options) / sizeof(options[0]), targets, visual_studio, BUILD_COMPILE_CMAKE);
-	} while (!ret && multi_config && (config = next_word(&configs, &off)));
+					 opts->targets.len ? "--target" : NULL};
+		ret		      = run_targets(
+			runner, options, sizeof(options) / sizeof(*options), opts->targets, visual_studio, !next, BUILD_COMPILE_CMAKE);
+		config = next;
+	} while (!ret && config);
 
 	str_free(&configs);
 
@@ -189,8 +211,7 @@ int cbuild_compile(const cbuild_options_t *options, const gen_driver_t *driver, 
 	}
 
 	path_t build, generator;
-	if (build_path(&build, options->project, options->build_dir) ||
-	    build_path(&generator, options->project, options->generator_dir)) {
+	if (build_path(&build, options->project, options->build_dir) || build_path(&generator, options->project, options->generator_dir)) {
 		return 1;
 	}
 
@@ -198,24 +219,22 @@ int cbuild_compile(const cbuild_options_t *options, const gen_driver_t *driver, 
 	strv_t arch = options->arch, conf = options->config;
 	str_t arch_arg = arch.len ? strf("ARCHS=%.*s", (int)arch.len, arch.data) : STR_NULL;
 	str_t conf_arg = conf.len ? strf("CONFIGS=%.*s", (int)conf.len, conf.data) : STR_NULL;
-	int ret = 0;
+	int ret	       = 0;
 	if ((arch.len && !arch_arg.data) || (conf.len && !conf_arg.data)) {
 		ret = 1;
 	} else if (strv_eq(driver->param, STRV("M"))) {
 		const char *args[] = {
 			"make", "CBUILD_PROGRESS=1", "-C", build.data, arch_arg.data, conf_arg.data, options->open ? "OPEN=1" : "OPEN=0"};
-		ret = run_targets(&runner, args, sizeof(args) / sizeof(*args), options->targets, 0, BUILD_COMPILE_MAKE);
+		ret = run_targets(&runner, args, sizeof(args) / sizeof(*args), options->targets, 0, 1, BUILD_COMPILE_MAKE);
 	} else if (strv_eq(driver->param, STRV("C"))) {
 		strv_t name = options->cmake_generator;
 		if (!options->compile_only) {
 			str_t backend = strn(name.data, name.len, name.len + 1);
-			ret = backend.data ? configure_cmake(&runner, build.data, generator.data, backend.data, &arch_arg, &conf_arg,
-							     options->open)
-					   : 1;
+			ret = backend.data ? configure_cmake(&runner, build.data, generator.data, backend.data, &arch_arg, &conf_arg) : 1;
 			str_free(&backend);
 		}
 		if (!ret) {
-			ret = compile_cmake(&runner, generator.data, options->targets, conf, name);
+			ret = compile_cmake(&runner, generator.data, options);
 		}
 	}
 	str_free(&arch_arg);
